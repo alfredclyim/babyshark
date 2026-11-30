@@ -1,0 +1,3 @@
+#target aftereffects
+(function(){var root=new File($.fileName).parent.parent.parent.fsName, dir=new Folder(root+'/output/BS01-A02-R1');var f=new File(dir.fsName+'/puppet_test.log');f.encoding='UTF-8';function log(s){if(f.open('a')){f.writeln(new Date().toString()+' '+s);f.close();}}
+try {var proj=new File(dir.fsName+'/BS01-A02-R1_BlueShark.aep');app.open(proj);var c=app.project.items.addComp('R1_DISPOSABLE_PIN_TEST',600,300,1,2,30);var l=c.layers.addSolid([0.2,0.6,0.9],'TEST_RECTANGLE',400,120,1,2);l.selected=true;c.openInViewer();app.project.save();log('created disposable test comp and saved revision');}catch(e){log('ERROR '+e.toString()+' line='+e.line);alert(e.toString());}})();
