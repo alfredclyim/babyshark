@@ -1,0 +1,148 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "bs02a.song_timing.v1",
+  "title": "BS02-A song timing",
+  "type": "object",
+  "description": "Timing map for one decoded master. The Python validator in scripts/audio/contract.py is authoritative. This file documents the same contract for review. Times are seconds from the first decoded sample. Do not put a measured song into Git.",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "fps",
+    "time_origin",
+    "frame_rounding",
+    "beat_index_convention",
+    "source",
+    "analysis",
+    "tempo",
+    "meter_segments",
+    "beats",
+    "sections",
+    "vocal_phrases",
+    "uncertainty",
+    "validation_summary"
+  ],
+  "properties": {
+    "schema_version": {"const": "bs02a.song_timing.v1"},
+    "fps": {"const": 30},
+    "time_origin": {"const": "decoded_playback_start"},
+    "frame_rounding": {
+      "type": "object",
+      "required": ["index_base", "rule"],
+      "properties": {
+        "index_base": {"const": 0},
+        "rule": {"const": "half_up"}
+      }
+    },
+    "beat_index_convention": {"type": "object"},
+    "source": {
+      "type": "object",
+      "required": ["sha256", "filename", "sample_rate", "channels", "sample_count", "duration_seconds"],
+      "properties": {
+        "sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+        "filename": {"type": "string"},
+        "sample_rate": {"type": "integer", "minimum": 1},
+        "channels": {"type": "integer", "minimum": 1},
+        "sample_count": {"type": "integer", "minimum": 1},
+        "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "container_duration_seconds": {"type": "number"},
+        "container_start_time_seconds": {"type": "number"},
+        "initial_padding_samples": {"type": ["integer", "null"]},
+        "container_chapters": {"type": "array"}
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "properties": {
+        "listening_performed": {"type": "boolean"},
+        "network_transcription": {"type": "boolean"},
+        "methods": {"type": "array"}
+      }
+    },
+    "tempo": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["constant", "variable", "unresolved"]},
+        "primary_bpm": {"type": ["number", "null"]},
+        "phase_origin_seconds": {"type": ["number", "null"]},
+        "confidence": {"type": "number"},
+        "tempo_segments": {"type": "array"},
+        "alternatives": {"type": "array"}
+      }
+    },
+    "meter_segments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": {"enum": ["provisional", "resolved"]},
+          "beats_per_bar": {"type": ["integer", "null"]},
+          "downbeat_phase_beat_index": {"type": ["integer", "null"]},
+          "confidence": {"type": "number"},
+          "candidates": {"type": "array"}
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["beat_index", "time_seconds", "frame", "is_downbeat", "status"],
+        "properties": {
+          "beat_index": {"type": "integer", "minimum": 0},
+          "time_seconds": {"type": "number"},
+          "sample_index": {"type": "integer"},
+          "frame": {"type": "integer", "minimum": 0},
+          "quantization_error_seconds": {"type": "number"},
+          "bar_index": {"type": ["integer", "null"]},
+          "beat_in_bar": {"type": ["integer", "null"]},
+          "human_bar": {"type": ["integer", "null"]},
+          "is_downbeat": {"type": ["boolean", "null"]},
+          "confidence": {"type": "number"},
+          "status": {"enum": ["observed", "grid", "extrapolated"]},
+          "evidence": {"type": "string"}
+        }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "start_seconds", "end_seconds", "start_frame", "end_frame_exclusive"],
+        "properties": {
+          "id": {"type": "string"},
+          "label": {"type": "string"},
+          "start_seconds": {"type": "number"},
+          "end_seconds": {"type": "number"},
+          "start_frame": {"type": "integer"},
+          "end_frame_exclusive": {"type": "integer"},
+          "confidence": {"type": "number"},
+          "repeat_group": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "vocal_phrases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "start_seconds", "end_seconds", "text", "status"],
+        "properties": {
+          "id": {"type": "string"},
+          "start_seconds": {"type": "number"},
+          "end_seconds": {"type": "number"},
+          "text": {"type": ["string", "null"]},
+          "status": {"type": "string"},
+          "confidence": {"type": "number"},
+          "words": {"type": ["array", "null"]}
+        }
+      }
+    },
+    "uncertainty": {"type": "array", "items": {"type": "string"}},
+    "validation_summary": {"type": "object"},
+    "b02_bridge": {"type": "object"}
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "schema_version": "bs02a.song_timing.v1",
+  "fps": 30,
+  "time_origin": "decoded_playback_start",
+  "frame_rounding": {
+    "index_base": 0,
+    "rule": "half_up",
+    "formula": "floor(time_seconds * fps + 0.5)",
+    "exclusive_end": "ceil(duration_seconds * fps)"
+  },
+  "beat_index_convention": {
+    "beat_index": "zero-based",
+    "bar_index": "null when unresolved",
+    "beat_in_bar": "null when unresolved",
+    "is_downbeat": "null when unresolved"
+  },
+  "source": {
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "filename": "synthetic.wav",
+    "sample_rate": 44100,
+    "channels": 1,
+    "sample_count": 88200,
+    "duration_seconds": 2.0
+  },
+  "analysis": {"methods": [{"name": "synthetic"}], "listening_performed": false},
+  "tempo": {
+    "primary_bpm": null,
+    "alternatives": [],
+    "status": "variable",
+    "confidence": 0.4,
+    "tempo_segments": [],
+    "phase_origin_seconds": 0.5
+  },
+  "meter_segments": [{
+    "start_seconds": 0.0,
+    "end_seconds": 2.0,
+    "beats_per_bar": null,
+    "downbeat_phase_beat_index": null,
+    "status": "provisional",
+    "confidence": 0.2,
+    "candidates": []
+  }],
+  "beats": [
+    {
+      "beat_index": 0,
+      "time_seconds": 0.5,
+      "sample_index": 22050,
+      "frame": 15,
+      "quantization_error_seconds": 0.0,
+      "bar_index": null,
+      "beat_in_bar": null,
+      "human_bar": null,
+      "is_downbeat": null,
+      "confidence": 0.9,
+      "status": "observed",
+      "evidence": "synthetic"
+    },
+    {
+      "beat_index": 1,
+      "time_seconds": 1.25,
+      "sample_index": 55125,
+      "frame": 38,
+      "quantization_error_seconds": 0.016667,
+      "bar_index": null,
+      "beat_in_bar": null,
+      "human_bar": null,
+      "is_downbeat": null,
+      "confidence": 0.9,
+      "status": "observed",
+      "evidence": "synthetic"
+    },
+    {
+      "beat_index": 2,
+      "time_seconds": 1.75,
+      "sample_index": 77175,
+      "frame": 53,
+      "quantization_error_seconds": 0.016667,
+      "bar_index": null,
+      "beat_in_bar": null,
+      "human_bar": null,
+      "is_downbeat": null,
+      "confidence": 0.9,
+      "status": "grid",
+      "evidence": "synthetic"
+    }
+  ],
+  "sections": [
+    {
+      "id": "section_01",
+      "label": "opening_texture",
+      "start_seconds": 0.0,
+      "end_seconds": 1.0,
+      "start_frame": 0,
+      "end_frame_exclusive": 30,
+      "confidence": 0.5,
+      "repeat_group": null
+    },
+    {
+      "id": "section_02",
+      "label": "trailing_silence",
+      "start_seconds": 1.0,
+      "end_seconds": 2.0,
+      "start_frame": 30,
+      "end_frame_exclusive": 60,
+      "confidence": 0.5,
+      "repeat_group": null
+    }
+  ],
+  "vocal_phrases": [
+    {
+      "id": "phrase_01",
+      "start_seconds": 0.5,
+      "end_seconds": 1.2,
+      "start_frame": 15,
+      "end_frame_exclusive": 36,
+      "text": null,
+      "words": null,
+      "status": "unverified_acoustic_candidate",
+      "confidence": 0.2
+    }
+  ],
+  "uncertainty": ["meter_and_downbeat_unresolved", "vocal_text_unknown"],
+  "validation_summary": {"listening": false, "transcription": "not_performed"}
+}

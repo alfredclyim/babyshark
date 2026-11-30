@@ -1,0 +1,32 @@
+{
+  "description": "Synthetic adapter example. This is not a recording and it contains no song-derived timing.",
+  "purpose": "Show that BS01-B02 start_beat 0 is composition time 0, while song beat_index 0 can be later.",
+  "b02_choreography_request": {
+    "id": "SYNTHETIC_OFFSET_DEMO",
+    "mode": "front_rig",
+    "fps": 30,
+    "bpm": 100,
+    "review_labels": false,
+    "beat_pip": false,
+    "events": [
+      {
+        "action_id": "FRONT_IDLE",
+        "label": "Synthetic idle",
+        "start_beat": 0,
+        "duration_beats": 4,
+        "transition_in": "hard_cut"
+      }
+    ]
+  },
+  "song_beat_times_seconds": [0.5, 1.1, 1.7, 2.3],
+  "comparison": {
+    "event_start_beat": 0,
+    "naive_b02_start_seconds": 0.0,
+    "naive_b02_start_frame": 0,
+    "song_relative_start_seconds": 0.5,
+    "song_relative_start_frame": 15,
+    "first_downbeat_is_not_song_time_zero": true,
+    "note": "beatFrame() in library_support.jsx places beat 0 at frame 0. The explicit beat map places beat_index 0 at 0.5 seconds. A fixed BPM cannot express that offset unless the composition itself starts later."
+  },
+  "bs02c_minimum_extension": "Place events from explicit beat timestamps. Do not assume beat 0 is decoded time 0, and do not send a variable map through the fixed-bpm builder."
+}
