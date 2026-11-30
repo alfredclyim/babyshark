@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bs02a.song_timing_refined.v1",
+  "title": "BS02-A-R1 refined song timing",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "time_origin",
+    "fps",
+    "source",
+    "beat_grid",
+    "beats",
+    "meter",
+    "musical_structure",
+    "vocal_intervals",
+    "pilot",
+    "excerpt",
+    "pilot_syllables",
+    "approval"
+  ],
+  "properties": {
+    "schema_version": {"const": "bs02a.song_timing_refined.v1"},
+    "time_origin": {"const": "decoded_playback_start"},
+    "fps": {"const": 30},
+    "source": {"type": "object"},
+    "beat_grid": {
+      "type": "object",
+      "required": ["preserved", "beat_count", "primary_bpm", "phase_origin_seconds"]
+    },
+    "beats": {"type": "array"},
+    "meter": {
+      "type": "object",
+      "required": ["status", "selected", "confidence"],
+      "properties": {
+        "status": {"enum": ["resolved", "unresolved"]},
+        "selected": {"type": ["object", "null"]}
+      }
+    },
+    "musical_structure": {"type": "array"},
+    "vocal_intervals": {"type": "array"},
+    "pilot": {"type": "object"},
+    "excerpt": {"type": "object"},
+    "pilot_syllables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "stream", "kind", "start_seconds", "end_seconds", "status", "confidence"],
+        "properties": {
+          "status": {"enum": ["confirmed", "machine_candidate", "needs_human_review"]},
+          "stream": {"enum": ["lead", "overlap"]},
+          "text": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "approval": {"type": "object"}
+  },
+  "description": "Derivative of the BS02-A beat grid. Unresolved meter fields stay null. Automatic vocal text is not confirmation. No mouth index is defined."
+}
