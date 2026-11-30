@@ -1,0 +1,56 @@
+{
+  "id": "TEMPO_COMPARISON",
+  "mode": "segments",
+  "fps": 30,
+  "review_labels": true,
+  "segments": [
+    {
+      "id": "TEMPO_100",
+      "label": "100 BPM",
+      "bpm": 100,
+      "fps": 30,
+      "events": [
+        {
+          "action_id": "DANCE_BASIC_LOOP",
+          "label": "100 BPM",
+          "start_beat": 0,
+          "duration_beats": 8,
+          "playback_rate": 0.833333,
+          "transition_in": "hard_cut"
+        }
+      ]
+    },
+    {
+      "id": "TEMPO_120",
+      "label": "120 BPM",
+      "bpm": 120,
+      "fps": 30,
+      "events": [
+        {
+          "action_id": "DANCE_BASIC_LOOP",
+          "label": "120 BPM",
+          "start_beat": 0,
+          "duration_beats": 8,
+          "playback_rate": 1,
+          "transition_in": "hard_cut"
+        }
+      ]
+    },
+    {
+      "id": "TEMPO_140",
+      "label": "140 BPM",
+      "bpm": 140,
+      "fps": 30,
+      "events": [
+        {
+          "action_id": "DANCE_BASIC_LOOP",
+          "label": "140 BPM",
+          "start_beat": 0,
+          "duration_beats": 8,
+          "playback_rate": 1.165049,
+          "transition_in": "hard_cut"
+        }
+      ]
+    }
+  ]
+}

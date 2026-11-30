@@ -1,0 +1,24 @@
+{
+  "id": "TRANSITION_REVIEW",
+  "mode": "front_rig",
+  "fps": 30,
+  "bpm": 120,
+  "review_labels": true,
+  "beat_pip": false,
+  "events": [
+    {"action_id": "FRONT_IDLE", "label": "Neutral", "start_beat": 0, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "DANCE_BASIC_LOOP", "label": "Neutral to dance", "start_beat": 2, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "DANCE_BASIC_LOOP", "label": "Dance", "start_beat": 4, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "FRONT_IDLE", "label": "Dance to neutral", "start_beat": 6, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "DANCE_BASIC_LOOP", "label": "Dance", "start_beat": 8, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "DANCE_FIN_GREETING", "label": "Dance to greeting", "start_beat": 10, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "DANCE_FIN_GREETING", "label": "Greeting", "start_beat": 12, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "DANCE_BASIC_LOOP", "label": "Greeting to dance", "start_beat": 14, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "FRONT_SWIM_GENTLE", "label": "Swimming", "start_beat": 16, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "FRONT_IDLE", "label": "Swimming to idle", "start_beat": 18, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "FRONT_IDLE", "label": "Idle", "start_beat": 20, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "FRONT_SWIM_GENTLE", "label": "Idle to swimming", "start_beat": 22, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1},
+    {"action_id": "DANCE_SINGING_LOOP", "label": "Singing dance", "start_beat": 24, "duration_beats": 2, "transition_in": "hard_cut"},
+    {"action_id": "DANCE_BASIC_LOOP", "label": "Singing to basic", "start_beat": 26, "duration_beats": 2, "transition_in": "control_blend", "transition_beats": 1}
+  ]
+}

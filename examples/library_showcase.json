@@ -1,0 +1,30 @@
+{
+  "id": "LIBRARY_SHOWCASE",
+  "mode": "sequence",
+  "fps": 30,
+  "bpm": 120,
+  "review_labels": true,
+  "background": true,
+  "events": [
+    {"action_id": "FACE_NEUTRAL", "duration_frames": 30},
+    {"action_id": "FACE_BLINK", "duration_frames": 15},
+    {"action_id": "FACE_CHEERFUL", "duration_frames": 30},
+    {"action_id": "FACE_GAZE_LEFT", "duration_frames": 15},
+    {"action_id": "FACE_GAZE_RIGHT", "duration_frames": 15},
+    {"action_id": "FACE_GAZE_UP", "duration_frames": 15},
+    {"action_id": "FACE_GAZE_DOWN", "duration_frames": 15},
+    {"action_id": "FACE_SINGING_LOOP", "duration_frames": 45},
+    {"action_id": "FRONT_IDLE", "duration_frames": 30},
+    {"action_id": "FRONT_SWIM_GENTLE", "duration_frames": 75},
+    {"action_id": "FRONT_FIN_GREETING", "duration_frames": 90},
+    {"action_id": "FRONT_FIN_LIFT_LEFT", "duration_frames": 45},
+    {"action_id": "FRONT_FIN_LIFT_RIGHT", "duration_frames": 45},
+    {"action_id": "DANCE_BOUNCE", "duration_frames": 30},
+    {"action_id": "DANCE_SWAY", "duration_frames": 60},
+    {"action_id": "DANCE_LEAN_LEFT", "duration_frames": 45},
+    {"action_id": "DANCE_LEAN_RIGHT", "duration_frames": 45},
+    {"action_id": "DANCE_FIN_GREETING", "duration_frames": 75},
+    {"action_id": "DANCE_BASIC_LOOP", "duration_frames": 75},
+    {"action_id": "DANCE_SINGING_LOOP", "duration_frames": 75}
+  ]
+}

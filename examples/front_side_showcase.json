@@ -1,0 +1,15 @@
+{
+  "id": "FRONT_SIDE_SHOWCASE",
+  "mode": "sequence",
+  "fps": 30,
+  "bpm": 120,
+  "review_labels": true,
+  "background": true,
+  "events": [
+    {"action_id": "DANCE_BASIC_LOOP", "label": "FRONT basic dance", "duration_frames": 90},
+    {"action_id": "SIDE_SWIM_GENTLE", "label": "SIDE gentle swim", "duration_frames": 60},
+    {"action_id": "SIDE_SWIM_NATURAL", "label": "SIDE natural swim", "duration_frames": 60},
+    {"action_id": "SIDE_SWIM_MUSICAL", "label": "SIDE musical swim", "duration_frames": 60},
+    {"action_id": "DANCE_SINGING_LOOP", "label": "FRONT singing dance", "duration_frames": 90}
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "id": "FRONT_CONTINUOUS_PERFORMANCE",
+  "mode": "front_rig",
+  "fps": 30,
+  "bpm": 120,
+  "review_labels": true,
+  "beat_pip": true,
+  "events": [
+    {
+      "action_id": "FRONT_IDLE",
+      "label": "Idle and audience recognition",
+      "start_beat": 0,
+      "duration_beats": 8,
+      "transition_in": "hard_cut",
+      "channel_overrides": {
+        "gaze": {
+          "interp": "ease",
+          "keys": [
+            [0, {"EYE_LOOK_X": 0.35, "EYE_LOOK_Y": 0, "EYE_LOOK_AMOUNT": 100}],
+            [90, {"EYE_LOOK_X": 0, "EYE_LOOK_Y": -0.15, "EYE_LOOK_AMOUNT": 100}]
+          ]
+        },
+        "blink": {
+          "interp": "ease",
+          "keys": [
+            [0, {"BLINK_BOTH": 0, "BLINK_LEFT": 0, "BLINK_RIGHT": 0}],
+            [48, {"BLINK_BOTH": 0}],
+            [52, {"BLINK_BOTH": 100}],
+            [57, {"BLINK_BOTH": 0}]
+          ]
+        }
+      }
+    },
+    {
+      "action_id": "DANCE_FIN_GREETING",
+      "label": "Greeting",
+      "start_beat": 8,
+      "duration_beats": 8,
+      "playback_rate": 1,
+      "transition_in": "control_blend",
+      "transition_beats": 1
+    },
+    {
+      "action_id": "DANCE_BASIC_LOOP",
+      "label": "Basic dance",
+      "start_beat": 16,
+      "duration_beats": 16,
+      "playback_rate": 1,
+      "transition_in": "control_blend",
+      "transition_beats": 1
+    },
+    {
+      "action_id": "DANCE_SINGING_LOOP",
+      "label": "Singing dance",
+      "start_beat": 32,
+      "duration_beats": 16,
+      "playback_rate": 1,
+      "transition_in": "control_blend",
+      "transition_beats": 1
+    },
+    {
+      "action_id": "DANCE_BASIC_LOOP",
+      "label": "Cheerful performance",
+      "start_beat": 48,
+      "duration_beats": 8,
+      "playback_rate": 1,
+      "transition_in": "control_blend",
+      "transition_beats": 1,
+      "channel_overrides": {
+        "mouth": {"interp": "hold", "keys": [[0, 5]]},
+        "cheerful": {"interp": "hold", "keys": [[0, 100]]},
+        "gaze": {
+          "interp": "ease",
+          "keys": [[0, {"EYE_LOOK_X": 0, "EYE_LOOK_Y": -0.25, "EYE_LOOK_AMOUNT": 100}]]
+        },
+        "blink": {
+          "interp": "ease",
+          "keys": [
+            [0, {"BLINK_BOTH": 0, "BLINK_LEFT": 0, "BLINK_RIGHT": 0}],
+            [36, {"BLINK_BOTH": 0}],
+            [40, {"BLINK_BOTH": 100}],
+            [45, {"BLINK_BOTH": 0}]
+          ]
+        }
+      }
+    },
+    {
+      "action_id": "FRONT_IDLE",
+      "label": "Settle to neutral",
+      "start_beat": 56,
+      "duration_beats": 8,
+      "playback_rate": 1,
+      "transition_in": "control_blend",
+      "transition_beats": 2
+    }
+  ]
+}

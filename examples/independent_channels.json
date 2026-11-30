@@ -1,0 +1,59 @@
+{
+  "id": "INDEPENDENT_CHANNELS_DEMO",
+  "mode": "front_rig",
+  "fps": 30,
+  "bpm": 120,
+  "review_labels": true,
+  "beat_pip": true,
+  "events": [
+    {
+      "action_id": "DANCE_BASIC_LOOP",
+      "label": "Same dance body",
+      "start_beat": 0,
+      "duration_beats": 32,
+      "repeats": 2,
+      "channels": ["body", "fin_left", "fin_right", "fin_lower", "fin_dorsal"],
+      "transition_in": "hard_cut"
+    },
+    {
+      "action_id": "DANCE_BASIC_LOOP",
+      "label": "Resting face",
+      "start_beat": 0,
+      "duration_beats": 10,
+      "channels": ["mouth", "gaze", "blink", "cheerful"],
+      "transition_in": "hard_cut"
+    },
+    {
+      "action_id": "FACE_SINGING_LOOP",
+      "label": "Singing mouth",
+      "start_beat": 10,
+      "duration_beats": 11,
+      "channels": ["mouth", "gaze", "blink"],
+      "transition_in": "hard_cut"
+    },
+    {
+      "action_id": "FACE_CHEERFUL",
+      "label": "Cheerful eyes and smile",
+      "start_beat": 21,
+      "duration_beats": 11,
+      "channels": ["mouth", "cheerful"],
+      "transition_in": "hard_cut"
+    },
+    {
+      "action_id": "FACE_GAZE_UP",
+      "label": "Gaze up",
+      "start_beat": 21,
+      "duration_beats": 11,
+      "channels": ["gaze"],
+      "transition_in": "hard_cut"
+    },
+    {
+      "action_id": "FACE_BLINK",
+      "label": "Blink",
+      "start_beat": 24,
+      "duration_beats": 1,
+      "channels": ["blink"],
+      "transition_in": "hard_cut"
+    }
+  ]
+}

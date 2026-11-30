@@ -1,0 +1,9 @@
+{
+  "front_scale": 86,
+  "front_anchor": [1800, 1200],
+  "front_position": [960, 616],
+  "background": [0.9137, 0.9137, 0.902],
+  "side_character_fraction": 0.75,
+  "side_target_width_fraction": 0.7,
+  "notes": "Front review scale is a percent of the 3600x2400 body comp. 86 percent makes the neutral character about 65 percent of a 1920-wide frame. Position is biased down so upward dance travel keeps a margin. Tune this file and run reframe_reviews.jsx if a pose clips."
+}
