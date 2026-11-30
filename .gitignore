@@ -1,0 +1,12 @@
+# Original artwork, audio and generated local media are private.
+/assets/source/
+/assets/prepared/
+/output/
+*.aep
+*.aepx
+*.ai
+*.wav
+*.mp3
+*.mp4
+*.mov
+.DS_Store
