@@ -673,14 +673,16 @@ function findBlinkPulses(prop, srcFrames) {
     return pulses;
 }
 
-function writeBlinkChannel(src, dst, destStart, destDur, rate, repeats, srcFrames) {
+function writeBlinkChannel(src, dst, destStart, destDur, rate, repeats, srcFrames, sourceOffset) {
+    if (sourceOffset === undefined || sourceOffset === null) sourceOffset = 0;
     putKey(dst, destStart / 30, 0, "hold");
     var pulses = findBlinkPulses(src, srcFrames);
     for (var rep = 0; rep < repeats; rep++) {
         var offset = destStart + rep * (srcFrames / rate);
         for (var p = 0; p < pulses.length; p++) {
             var pulse = pulses[p];
-            var peak = offset + pulse.peak / rate;
+            if (pulse.end < sourceOffset) continue;
+            var peak = offset + (pulse.peak - sourceOffset) / rate;
             var openA = peak - (pulse.peak - pulse.start);
             var openB = peak + (pulse.end - pulse.peak);
             if (openB < destStart || openA > destStart + destDur) continue;
@@ -691,14 +693,15 @@ function writeBlinkChannel(src, dst, destStart, destDur, rate, repeats, srcFrame
     }
 }
 
-function writeCopiedChannel(src, dst, destStart, destDur, rate, repeats, srcFrames, discrete, blink) {
+function writeCopiedChannel(src, dst, destStart, destDur, rate, repeats, srcFrames, discrete, blink, sourceOffset) {
+    if (sourceOffset === undefined || sourceOffset === null) sourceOffset = 0;
     if (!src) {
         putKey(dst, destStart / 30, 0, "hold");
         return;
     }
     var retimed = Math.abs(rate - 1) > 0.02;
     if (blink && retimed) {
-        writeBlinkChannel(src, dst, destStart, destDur, rate, repeats, srcFrames);
+        writeBlinkChannel(src, dst, destStart, destDur, rate, repeats, srcFrames, sourceOffset);
         return;
     }
     if (hasOwnExpression(src) && src.numKeys === 0) {
@@ -709,7 +712,7 @@ function writeCopiedChannel(src, dst, destStart, destDur, rate, repeats, srcFram
             var steps = Math.max(1, Math.round((cycleEnd - cycleStart) / 2));
             for (var step = 0; step <= steps; step++) {
                 var local = (cycleEnd - cycleStart) * step / steps;
-                var sourceFrame = Math.min(srcFrames, local * rate);
+                var sourceFrame = Math.min(srcFrames, sourceOffset + local * rate);
                 var sample = src.valueAtTime(sourceFrame / 30, false);
                 putKey(dst, (cycleStart + local) / 30, Math.round(sample * 1000) / 1000, "linear");
             }
@@ -728,7 +731,8 @@ function writeCopiedChannel(src, dst, destStart, destDur, rate, repeats, srcFram
         if (base >= destStart + destDur - 0.01) break;
         for (var keyIndex = 1; keyIndex <= src.numKeys; keyIndex++) {
             var sourceFrame = src.keyTime(keyIndex) * 30;
-            var destFrame = base + sourceFrame / rate;
+            if (sourceFrame + 0.01 < sourceOffset) continue;
+            var destFrame = base + (sourceFrame - sourceOffset) / rate;
             if (destFrame < destStart - 0.01 || destFrame > destStart + destDur + 0.05) continue;
             var keyValue = src.keyValue(keyIndex);
             var kind = discrete ? "hold" : keyKind(src, keyIndex);
@@ -834,7 +838,13 @@ function sampleRig(rig, frame) {
 
 function blendEvent(rig, event, written) {
     if (event.transition_in !== "control_blend" || event.start_frame <= 0) return;
-    var blendFrames = Math.max(4, Math.round((event.transition_beats || 1) * event.fps * 60 / event.bpm));
+    var blendFrames;
+    if (event.transition_frames !== undefined && event.transition_frames !== null) {
+        blendFrames = Math.round(event.transition_frames);
+        if (blendFrames < 1) blendFrames = 1;
+    } else {
+        blendFrames = Math.max(4, Math.round((event.transition_beats || 1) * event.fps * 60 / event.bpm));
+    }
     if (blendFrames > event.duration_frames * 0.45) blendFrames = Math.max(4, Math.floor(event.duration_frames * 0.45));
     for (var c = 0; c < written.length; c++) {
         if (!BLENDABLE[written[c]]) continue;
@@ -854,6 +864,33 @@ function blendEvent(rig, event, written) {
     }
 }
 
+function resetSlider(comp, layerName, propName, value) {
+    var prop = effectSlider(comp, layerName, propName);
+    if (!prop) return null;
+    clearKeys(prop);
+    prop.setValue(value);
+    return prop;
+}
+
+function resetRequestedChannels(rig, names) {
+    // Only the dance pilot sets this. Older callers leave inherited keys alone.
+    for (var i = 0; i < names.length; i++) {
+        var channelSpec = CHANNELS[names[i]];
+        if (!channelSpec) continue;
+        var comp = channelSpec.where === "art" ? rig.art : rig.body;
+        for (var p = 0; p < channelSpec.props.length; p++) {
+            var propName = channelSpec.props[p];
+            var value = propName === "BODY_SCALE" ? 100 : 0;
+            resetSlider(comp, channelSpec.layer, propName, value);
+        }
+    }
+    resetSlider(rig.body, "BODY_CONTROL", "DANCE_PHASE", 0);
+    resetSlider(rig.body, "BODY_CONTROL", "DANCE_INTENSITY", 100);
+    resetSlider(rig.body, "BODY_CONTROL", "USE_BODY_OVERRIDE", 0);
+    var switches = ["USE_MOUTH", "USE_GAZE", "USE_BLINK", "USE_CHEERFUL", "USE_FIN_L", "USE_FIN_R", "USE_FIN_LOWER", "USE_FIN_DORSAL"];
+    for (var s = 0; s < switches.length; s++) resetSlider(rig.art, "CHANNEL_ROUTING", switches[s], 0);
+}
+
 function prepareRig(prefix, frames) {
     var master = requireComp("FULL_CHARACTER");
     var inst = instanceActionByComp(master, prefix);
@@ -867,6 +904,74 @@ function prepareRig(prefix, frames) {
     return {body: body, art: art};
 }
 
+function hasExplicitSpan(source) {
+    return source.start_frame !== undefined && source.start_frame !== null
+        && source.duration_frames !== undefined && source.duration_frames !== null;
+}
+
+function eventSpan(source, bpm, fps) {
+    if (hasExplicitSpan(source)) {
+        var explicitStart = source.start_frame;
+        var explicitDuration = source.duration_frames;
+        if (!(explicitDuration > 0)) throw new Error("Empty event " + (source.action_id || ""));
+        return {start: explicitStart, end: explicitStart + explicitDuration};
+    }
+    var beatStart = beatFrame(source.start_beat, bpm, fps);
+    var beatEnd = beatFrame(source.start_beat + source.duration_beats, bpm, fps);
+    if (beatEnd <= beatStart) throw new Error("Empty event " + (source.action_id || ""));
+    return {start: beatStart, end: beatEnd};
+}
+
+function markFrameList(comp, frames) {
+    for (var i = 0; i < frames.length; i++) {
+        var frame = frames[i];
+        if (frame < 0) continue;
+        var time = frame / comp.frameRate;
+        if (time > comp.duration) continue;
+        try { comp.markerProperty.setValueAtTime(Math.min(time, Math.max(0, comp.duration - 0.001)), new MarkerValue("beat " + i)); } catch (err) {}
+    }
+}
+
+function addBeatFlashFrames(comp, frames) {
+    var pip = comp.layers.addSolid([0.15, 0.2, 0.28], "BEAT_PIP", 26, 26, 1, comp.duration);
+    pip.property("ADBE Transform Group").property("ADBE Position").setValue([36, 120]);
+    var opacity = pip.property("ADBE Transform Group").property("ADBE Opacity");
+    opacity.setValueAtTime(0, 0);
+    opacity.setInterpolationTypeAtKey(opacity.numKeys, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);
+    var limit = Math.round(comp.duration * comp.frameRate);
+    for (var i = 0; i < frames.length; i++) {
+        var frame = frames[i];
+        if (frame < 0 || frame >= limit) continue;
+        opacity.setValueAtTime(frame / comp.frameRate, 100);
+        opacity.setInterpolationTypeAtKey(opacity.numKeys, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);
+        var off = Math.min(limit, frame + 2);
+        opacity.setValueAtTime(off / comp.frameRate, 0);
+        opacity.setInterpolationTypeAtKey(opacity.numKeys, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);
+    }
+}
+
+function restFace(rig) {
+    var mouth = effectSlider(rig.art, "FACIAL_CONTROL", "MOUTH_INDEX");
+    if (!mouth) throw new Error("MOUTH_INDEX missing");
+    clearKeys(mouth);
+    putKey(mouth, 0, 0, "hold");
+    var cheerful = effectSlider(rig.art, "FACIAL_CONTROL", "CHEERFUL_EYES");
+    if (cheerful) {
+        clearKeys(cheerful);
+        putKey(cheerful, 0, 0, "hold");
+    }
+    var useMouth = effectSlider(rig.art, "CHANNEL_ROUTING", "USE_MOUTH");
+    if (useMouth) {
+        clearKeys(useMouth);
+        putKey(useMouth, 0, 0, "hold");
+    }
+    var useCheer = effectSlider(rig.art, "CHANNEL_ROUTING", "USE_CHEERFUL");
+    if (useCheer) {
+        clearKeys(useCheer);
+        putKey(useCheer, 0, 0, "hold");
+    }
+}
+
 function buildFrontRig(spec, catalog) {
     var fps = spec.fps || 30;
     var bpm = spec.bpm || 120;
@@ -876,20 +981,26 @@ function buildFrontRig(spec, catalog) {
         var source = spec.events[i];
         var action = lookupAction(catalog, source.action_id);
         if (action.view !== "front") throw new Error("Front rig cannot bake side action " + action.id);
-        var start = beatFrame(source.start_beat, bpm, fps);
-        var end = beatFrame(source.start_beat + source.duration_beats, bpm, fps);
-        if (end <= start) throw new Error("Empty event " + action.id);
-        if (source.start_beat + source.duration_beats > endBeat) endBeat = source.start_beat + source.duration_beats;
+        var span = eventSpan(source, bpm, fps);
+        if (!hasExplicitSpan(source) && source.start_beat + source.duration_beats > endBeat) endBeat = source.start_beat + source.duration_beats;
         var copy = {};
         for (var key in source) if (source.hasOwnProperty(key)) copy[key] = source[key];
         copy.action = action;
-        copy.start_frame = start;
-        copy.duration_frames = end - start;
+        copy.start_frame = span.start;
+        copy.duration_frames = span.end - span.start;
         copy.fps = fps;
         copy.bpm = bpm;
         events.push(copy);
     }
-    var total = beatFrame(endBeat, bpm, fps);
+    var total = spec.duration_frames ? spec.duration_frames : beatFrame(endBeat, bpm, fps);
+    if (spec.duration_frames) {
+        for (var guard = 0; guard < events.length; guard++) {
+            var eventEnd = events[guard].start_frame + events[guard].duration_frames;
+            if (eventEnd > spec.duration_frames + 0.001) {
+                throw new Error("Event ends after duration " + events[guard].action.id + " " + eventEnd);
+            }
+        }
+    }
     var spans = [];
     for (var e = 0; e < events.length; e++) {
         var names = eventChannels(events[e], events[e].action);
@@ -900,6 +1011,7 @@ function buildFrontRig(spec, catalog) {
     }
     checkOverlaps(spans);
     var rig = prepareRig(spec.id + "_", total);
+    if (spec.clear_channels && spec.clear_channels.length) resetRequestedChannels(rig, spec.clear_channels);
     for (var ev = 0; ev < events.length; ev++) {
         var item = events[ev];
         var play = planPlay(item, item.action);
@@ -920,12 +1032,14 @@ function buildFrontRig(spec, catalog) {
                 var sourceProp = effectSlider(channelSpec.where === "art" ? resolved.art : resolved.body, channelSpec.layer, channelSpec.props[p]);
                 var destProp = effectSlider(channelSpec.where === "art" ? rig.art : rig.body, channelSpec.layer, channelSpec.props[p]);
                 if (!destProp) throw new Error("Missing dest " + channelSpec.props[p]);
-                writeCopiedChannel(sourceProp, destProp, item.start_frame, item.duration_frames, play.rate, play.repeats, item.action.duration_frames, !!channelSpec.discrete, !!channelSpec.blink);
+                writeCopiedChannel(sourceProp, destProp, item.start_frame, item.duration_frames, play.rate, play.repeats, item.action.duration_frames, !!channelSpec.discrete, !!channelSpec.blink, item.source_frame || 0);
             }
         }
     }
     for (var blendIndex = 0; blendIndex < events.length; blendIndex++) blendEvent(rig, events[blendIndex], events[blendIndex].write_channels);
-    markBeats(rig.body, bpm);
+    if (spec.rest_mouth) restFace(rig);
+    if (spec.beat_flash_frames && spec.beat_flash_frames.length) markFrameList(rig.body, spec.beat_flash_frames);
+    else markBeats(rig.body, bpm);
     var transitions = [];
     for (var t = 0; t < events.length; t++) {
         if (t === 0) continue;
@@ -1042,7 +1156,9 @@ function buildChoreography(spec, catalog) {
         return {comp: parent, frames: total, fps: spec.fps || 30, bpm: 0, transitions: transitions, samples: samples, events: pieces};
     }
     var front = buildFrontRig(spec, catalog);
-    var comp = attachReview(spec.id, front.rig, front.frames, front.fps, front.bpm, spec.review_labels !== false, front.events, !!spec.beat_pip);
+    var flash = spec.beat_flash_frames && spec.beat_flash_frames.length;
+    var comp = attachReview(spec.id, front.rig, front.frames, front.fps, front.bpm, spec.review_labels !== false, front.events, !!spec.beat_pip && !flash);
+    if (flash) addBeatFlashFrames(comp, spec.beat_flash_frames);
     return {comp: comp, frames: front.frames, fps: front.fps, bpm: front.bpm, transitions: front.transitions, samples: front.samples, events: front.events, rig: front.rig};
 }
 
