@@ -1,0 +1,11 @@
+{
+  "rest_index": 0,
+  "closed_index": 0,
+  "narrow_index": 3,
+  "rounded_index": 2,
+  "smile_index": 5,
+  "downturn_index": 4,
+  "open_index": 6,
+  "wide_index": 1,
+  "note": "Synthetic stand-in for tests. Real indices come from a rendered contact sheet."
+}
