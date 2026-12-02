@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Yellow front rig layer manifest",
+  "description": "Y01-A front rig. MOUTH_INDEX is a placeholder except index 0. Gaze and blink sliders are placeholders.",
+  "type": "object",
+  "required": ["character", "view", "stage", "native_canvas", "working_scale", "layers", "controls", "draw_order_top_to_bottom"],
+  "properties": {
+    "character": {"const": "yellow_baby_shark"},
+    "view": {"const": "front"},
+    "stage": {"const": "Y01-A"},
+    "native_canvas": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"type": "integer"}
+    },
+    "working_scale": {"type": "integer", "minimum": 2, "maximum": 3},
+    "interpolation": {"type": "string"},
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "draw_order", "pivot_native", "bounds_native", "role"],
+        "properties": {
+          "name": {"type": "string"},
+          "role": {"type": "string"},
+          "draw_order": {"type": "integer"},
+          "pivot_native": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "bounds_native": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "observed_pixels": {"type": "integer"},
+          "reconstructed_pixels": {"type": "integer"}
+        }
+      }
+    },
+    "draw_order_top_to_bottom": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "controls": {
+      "type": "object",
+      "required": ["FACIAL_CONTROL", "FIN_CONTROL", "BODY_CONTROL"],
+      "properties": {
+        "FACIAL_CONTROL": {"type": "object"},
+        "FIN_CONTROL": {"type": "object"},
+        "BODY_CONTROL": {"type": "object"}
+      }
+    },
+    "placeholders": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}
