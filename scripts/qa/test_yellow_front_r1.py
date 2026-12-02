@@ -265,6 +265,40 @@ def test_relink_guard_rejects_temporary_production_footage(tmp_path=None):
     shutil.rmtree(isolated, ignore_errors=True)
 
 
+def test_comparison_boxes_use_fin_joints_not_the_body_pivot():
+    import yellow_front_r1 as r1
+    body = [1031, 747]
+    by_name = {
+        "pectoral_left_front": {"pivot_working": [737, 936]},
+        "pectoral_right_front": {"pivot_working": [1340, 949]},
+        "dorsal_front": {"pivot_working": [1027, 407]},
+        "pectoral_left_root": {"pivot_working": list(body)},
+        "pectoral_right_root": {"pivot_working": list(body)},
+        "dorsal_root": {"pivot_working": list(body)},
+        "mouth_rest": {"pivot_working": list(body), "bounds_native": [300, 312, 88, 24]},
+    }
+    boxes = r1.comparison_boxes(by_name)
+
+    def center(box):
+        return (box[0] + box[2] / 2.0, box[1] + box[3] / 2.0)
+
+    left = center(boxes["root_left"])
+    right = center(boxes["root_right"])
+    dorsal = center(boxes["dorsal"])
+    body_hd = (body[0] - r1.HD_ORIGIN[0], body[1] - r1.HD_ORIGIN[1])
+    assert abs(left[0] - (737 - r1.HD_ORIGIN[0])) < 1
+    assert abs(left[1] - (936 - r1.HD_ORIGIN[1])) < 1
+    assert abs(right[0] - left[0]) > 400
+    assert dorsal[1] < body_hd[1] - 200
+    assert abs(left[0] - body_hd[0]) > 150
+    mouth = boxes["mouth"]
+    mouth_center_y = mouth[1] + mouth[3] / 2.0
+    assert mouth[1] < 780 < mouth[1] + mouth[3]
+    assert abs(mouth_center_y - body_hd[1]) > 80
+    assert boxes["root_left"] != boxes["root_right"]
+    assert boxes["dorsal"] != boxes["root_left"]
+
+
 def test_r1_layer_plan_keeps_roots_on_the_body():
     import yellow_front_r1 as r1
     order = r1.R1_LAYER_ORDER_TOP
@@ -294,6 +328,7 @@ def main():
     check("clean upscale", test_clean_upscale_keeps_edge_color)
     check("rotated blob", test_rotated_blob_leaves_the_body_and_a_fixed_one_does_not)
     check("relink guard", test_relink_guard_rejects_temporary_production_footage)
+    check("comparison crops", test_comparison_boxes_use_fin_joints_not_the_body_pivot)
     check("layer plan", test_r1_layer_plan_keeps_roots_on_the_body)
     print("%d passed, %d failed" % (PASSED, FAILED))
     return 0 if FAILED == 0 else 1

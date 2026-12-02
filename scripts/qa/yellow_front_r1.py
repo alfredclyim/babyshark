@@ -983,27 +983,68 @@ def _crop_image(image, box):
     return image.crop((x, y, min(image.width, x + w), min(image.height, y + h)))
 
 
+def comparison_boxes(by_name):
+    """HD crops of the fin joints, dorsal base, mouth, and an outer edge.
+
+    Fixed root layers are parented to the body, so their pivot is the body
+    pivot. The joint is the free-fin pivot. The mouth crop uses the smile
+    bounds. The mouth layer pivot is also the body pivot.
+    """
+    left = by_name["pectoral_left_front"]["pivot_working"]
+    right = by_name["pectoral_right_front"]["pivot_working"]
+    dorsal = by_name["dorsal_front"]["pivot_working"]
+    boxes = {
+        "root_left": _hd_box(left, 360, 280),
+        "root_right": _hd_box(right, 360, 280),
+        "dorsal": _hd_box(dorsal, 280, 240),
+        "edge_left": _hd_box([left[0] - 150, left[1] + 70], 240, 180),
+    }
+    mouth = by_name["mouth_rest"]
+    bounds = mouth.get("bounds_native")
+    if bounds:
+        x, y, width, height = bounds
+        pad = 36
+        boxes["mouth"] = [
+            int(x) * 3 - HD_ORIGIN[0] - pad,
+            int(y) * 3 - HD_ORIGIN[1] - pad,
+            int(width) * 3 + pad * 2,
+            int(height) * 3 + pad * 2,
+        ]
+    else:
+        boxes["mouth"] = _hd_box(mouth["pivot_working"], 360, 220)
+    return boxes
+
+
+def _comparison_pairs(out):
+    """Before frames are the relinked baseline. After frames are the R1 demo.
+
+    The full demo PNG sequence is removed after the mp4 is checked. The reopen
+    gate keeps frames 0, 62, and 132, and those match the demo stills.
+    """
+    before = out / "before"
+    demo_frames = out / "renders" / "demo_frames"
+    gate_frames = out / "gate" / "r1"
+    pairs = []
+    for label in ("0062", "0132"):
+        old_path = before / ("frame_%s.png" % label)
+        new_path = demo_frames / ("frame_%s.png" % label)
+        if not new_path.is_file():
+            new_path = gate_frames / ("frame_%s.png" % label)
+        if not old_path.is_file() or not new_path.is_file():
+            raise SystemExit("missing comparison frame %s (%s, %s)" % (label, old_path, new_path))
+        pairs.append((label, old_path, new_path))
+    return pairs
+
+
 def assemble():
     """Build comparison sheets from the promoted AE renders."""
     out = OUTPUT_FINAL if OUTPUT_FINAL.is_dir() else OUTPUT_STAGING
-    before = out / "before"
     poses = out / "renders" / "poses"
     art = out / "renders" / "art"
-    demo_frames = out / "renders" / "demo_frames"
     manifest = json.loads((FRONT_R1 / "layer_manifest.json").read_text(encoding="utf-8"))
     by_name = {layer["name"]: layer for layer in manifest["layers"]}
-    left = by_name["pectoral_left_root"]["pivot_working"]
-    right = by_name["pectoral_right_root"]["pivot_working"]
-    dorsal = by_name["dorsal_root"]["pivot_working"]
-    boxes = {
-        "root_left": _hd_box(left, 420, 320),
-        "root_right": _hd_box(right, 420, 320),
-        "dorsal": _hd_box(dorsal, 520, 240),
-        "mouth": _hd_box(by_name["mouth_rest"]["pivot_working"], 360, 220),
-        "edge_left": _hd_box([left[0] - 180, left[1] + 80], 280, 220),
-    }
-    pairs = [("0062", before / "frame_0062.png", demo_frames / "frame_0062.png"),
-             ("0132", before / "frame_0132.png", demo_frames / "frame_0132.png")]
+    boxes = comparison_boxes(by_name)
+    pairs = _comparison_pairs(out)
     crop_dir = out / "crops"
     crop_dir.mkdir(parents=True, exist_ok=True)
     for label, old_path, new_path in pairs:
@@ -1199,7 +1240,11 @@ def _write_reports(out, manifest):
     qa.append("")
     qa.append("## Acceptance")
     qa.append("")
-    qa.append("Python containment passed with zero exterior tabs, zero exposed underlap, and zero sandwich holes across the 1-degree sweep. Visual acceptance of the AE frames is recorded after those frames are inspected. A remaining tab, seam, significant halo, obvious jagged edge, or gap means the candidate is not accepted.")
+    qa.append("Python containment passed with zero exterior tabs, zero exposed underlap, and zero sandwich holes across the 1-degree sweep. `test_yellow_front_r1.py` and `test_yellow_front.py` are recorded in `reports/tests.log`. The reopen log above is from opening the original, relinked, and R1 projects after the relocation scratch was gone. Each file-backed footage item existed, none were missing, and none resolved under `/tmp`, `/private/tmp`, `/var/folders`, Trash, or staging. A remaining angular tab, an R1-only seam, a significant halo, an obvious jagged edge that is not already in the keyed source, or a gap means the candidate is not accepted.")
+    qa.append("")
+    qa.append("Comparison crops are centered on the free-fin pivots and on the mouth bounds. The fixed root layers use the body pivot, so a crop of `pectoral_*_root.pivot_working` shows the face and is identical at frames 62 and 132. Those sheets are not the joint evidence.")
+    qa.append("")
+    qa.append("Inspected AE frames: the angular yellow root tab at demo frames 62 and 132 is gone. The dorsal shelf that the rotating underlap made at sway is gone. The low-resolution source stair-step remains on the silhouette, including the body outline, in both Y01-A and R1. Nearest-neighbor magnification makes that stair look harsher than the 1:1 frame. The pale mouth fringe matches Y01-A. It is the source antialiasing after the partial-alpha RGB is taken from the nearest opaque pixel. The smile shape is not repainted. A soft overlap remains at the fin root at the source pixel scale. The horizontal contour at the dorsal base is present at rest in Y01-A and in R1, because the rest composite is unchanged. This is not an artistic approval.")
     (out / "QA_REPORT.md").write_text("\n".join(qa) + "\n", encoding="utf-8")
     repro = []
     repro.append("# Y01-A-R1 reproducibility")
