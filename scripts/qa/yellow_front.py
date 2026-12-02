@@ -1016,3 +1016,829 @@ def write_json(path, payload):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+# Narrow-band silhouette and mouth cleanup used by Y01-A-R2.
+# The fin split, pivots, and underlaps are not changed. Interior pixels
+# outside the documented bands stay bitwise identical at native resolution.
+REFINE_DEFAULTS = {
+    "sigma": 1.35,
+    "max_shift": 0.90,
+    "band": 3.4,
+    "aa": 1.15,
+    "contour_window": 9,
+    "supersample": 4,
+    "seam_sigma": 1.15,
+    "seam_radius": 3.5,
+    "mouth_halo": 3.6,
+    "mouth_blur": 2.4,
+    "mouth_max_shift": 0.50,
+    "mouth_sigma": 1.35,
+    "mouth_aa": 1.15,
+    "mouth_window": 7,
+    "joint_keep": 3.0,
+    "lanczos_pad": 4,
+}
+
+
+def signed_distance(mask):
+    """Distance to the mask boundary. Negative inside, in pixel units.
+
+    Distance transform measures to the neighboring pixel center. Subtracting
+    half a pixel puts the zero level on the edge between an inside pixel and
+    an outside pixel.
+    """
+    mask_u8 = np.asarray(mask).astype(np.uint8)
+    if int(mask_u8.max()) == 0:
+        return np.ones(mask_u8.shape, np.float32)
+    if int(mask_u8.min()) == 1:
+        return -np.ones(mask_u8.shape, np.float32) * 1e3
+    inside = cv2.distanceTransform(mask_u8, cv2.DIST_L2, 5)
+    outside = cv2.distanceTransform(1 - mask_u8, cv2.DIST_L2, 5)
+    sdf = np.where(mask_u8 > 0, -(inside - 0.5), outside - 0.5)
+    return sdf.astype(np.float32)
+
+
+def smooth_signed_distance(mask, sigma, max_shift):
+    """Low-pass the boundary, then clamp the move so the contour cannot travel far."""
+    raw = signed_distance(mask)
+    sigma = float(sigma)
+    if sigma <= 0:
+        return raw.copy(), raw
+    radius = max(3, int(round(sigma * 6.0)) | 1)
+    blurred = cv2.GaussianBlur(raw, (radius, radius), sigma)
+    delta = np.clip(blurred - raw, -float(max_shift), float(max_shift))
+    return raw + delta, raw
+
+
+def coverage_from_sdf(sdf, aa):
+    """Anti-aliased coverage. `aa` is the half-width of the ramp in pixels."""
+    width = max(float(aa), 1e-3)
+    return np.clip(0.5 - np.asarray(sdf, np.float32) / width, 0.0, 1.0)
+
+
+def contour_roughness(mask):
+    """Mean second difference of the external contour. Stairs score higher than curves."""
+    binary = np.asarray(mask).astype(np.uint8)
+    if int(binary.max()) == 0:
+        return 0.0
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return 0.0
+    points = max(contours, key=cv2.contourArea).reshape(-1, 2).astype(np.float64)
+    if len(points) < 8:
+        return 0.0
+    ring = np.vstack([points[-1:], points, points[:1]])
+    second = ring[:-2] - 2.0 * ring[1:-1] + ring[2:]
+    return float(np.hypot(second[:, 0], second[:, 1]).mean())
+
+
+def mask_shift(before, after):
+    """Max and mean distance between two binary contours, in pixels."""
+    before_u8 = np.asarray(before).astype(np.uint8)
+    after_u8 = np.asarray(after).astype(np.uint8)
+    if int(before_u8.max()) == 0 and int(after_u8.max()) == 0:
+        return {"max": 0.0, "mean": 0.0, "changed": 0}
+    to_before = cv2.distanceTransform(1 - before_u8, cv2.DIST_L2, 5)
+    to_after = cv2.distanceTransform(1 - after_u8, cv2.DIST_L2, 5)
+    added = (after_u8 > 0) & (before_u8 == 0)
+    removed = (before_u8 > 0) & (after_u8 == 0)
+    distances = []
+    if np.any(added):
+        distances.append(to_before[added])
+    if np.any(removed):
+        distances.append(to_after[removed])
+    if not distances:
+        return {"max": 0.0, "mean": 0.0, "changed": 0}
+    values = np.concatenate(distances)
+    return {
+        "max": float(values.max()),
+        "mean": float(values.mean()),
+        "changed": int(values.size),
+    }
+
+
+def _coverage_u8(sdf, aa):
+    return np.clip(np.round(coverage_from_sdf(sdf, aa) * 255.0), 0, 255).astype(np.uint8)
+
+
+def _smooth_polyline(points, window, max_shift):
+    """Moving average of a closed contour, clamped to `max_shift` pixels."""
+    points = np.asarray(points, np.float64)
+    count = len(points)
+    window = max(3, int(window) | 1)
+    if count < window:
+        return points.copy()
+    half = window // 2
+    pad = np.vstack([points[-half:], points, points[:half]])
+    kernel = np.ones(window, np.float64) / float(window)
+    smoothed = np.stack([
+        np.convolve(pad[:, 0], kernel, mode="valid"),
+        np.convolve(pad[:, 1], kernel, mode="valid"),
+    ], axis=1)
+    smoothed = smoothed[:count]
+    delta = smoothed - points
+    distance = np.hypot(delta[:, 0], delta[:, 1])
+    factor = np.ones(count, np.float64)
+    over = distance > float(max_shift)
+    factor[over] = float(max_shift) / distance[over]
+    return points + delta * factor[:, None]
+
+
+def contour_coverage(mask, scale, window, max_shift, supersample=4):
+    """Anti-aliased coverage of a smoothed contour, at `scale` times the mask.
+
+    The contour is averaged in native pixels and drawn on a finer grid, then
+    area-sampled. That removes source-pixel stairs without repainting the shape.
+    """
+    mask_u8 = np.asarray(mask).astype(np.uint8)
+    height, width = mask_u8.shape
+    scale = int(scale)
+    supersample = max(1, int(supersample))
+    if int(mask_u8.max()) == 0:
+        return np.zeros((height * scale, width * scale), np.float32)
+    contours, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    canvas_h = height * scale * supersample
+    canvas_w = width * scale * supersample
+    canvas = np.zeros((canvas_h, canvas_w), np.uint8)
+    drew = False
+    for contour in contours:
+        if cv2.contourArea(contour) < 6:
+            continue
+        points = contour.reshape(-1, 2).astype(np.float64)
+        smoothed = _smooth_polyline(points, window, max_shift)
+        # Pixel centers of the mask land on pixel centers of the fine grid.
+        fine = np.round((smoothed + 0.5) * (scale * supersample) - 0.5).astype(np.int32)
+        if len(fine) >= 3:
+            cv2.fillPoly(canvas, [fine], 255)
+            drew = True
+    if not drew:
+        return np.zeros((height * scale, width * scale), np.float32)
+    if supersample == 1 and scale == 1:
+        return (canvas.astype(np.float32) / 255.0)
+    sampled = cv2.resize(
+        canvas,
+        (width * scale, height * scale),
+        interpolation=cv2.INTER_AREA,
+    )
+    return sampled.astype(np.float32) / 255.0
+
+
+def _nearest_rgb(rgba, donor):
+    """RGB of the nearest donor pixel. Donor pixels keep their own RGB."""
+    if not np.any(donor):
+        return rgba[:, :, :3].copy()
+    indices = distance_transform_edt(~np.asarray(donor), return_indices=True)[1]
+    return rgba[indices[0], indices[1], :3]
+
+
+def _dilate_px(mask, radius):
+    radius = int(radius)
+    if radius <= 0:
+        return np.asarray(mask).astype(bool)
+    size = radius * 2 + 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return cv2.dilate(np.asarray(mask).astype(np.uint8), kernel) > 0
+
+
+def saturated_pink(rgba, mouth_mask):
+    """Opaque smile pixels. The pale belly fringe is not part of the smile."""
+    red = rgba[:, :, 0].astype(np.int16)
+    green = rgba[:, :, 1].astype(np.int16)
+    blue = rgba[:, :, 2].astype(np.int16)
+    opaque = rgba[:, :, 3] >= 250
+    core = mouth_mask & opaque & (red > green + 45) & (red > 150) & (green < 165) & (blue < 205)
+    if int(core.sum()) >= 20:
+        return core
+    relaxed = mouth_mask & opaque & (red > green + 30) & (red > 140) & (green < 180)
+    return relaxed
+
+
+def smile_reconstruct_mask(rgba, mouth_mask, halo):
+    """Pink smile plus the pale fringe and a thin ring of the belly around it."""
+    core = saturated_pink(rgba, mouth_mask)
+    if int(core.sum()) == 0:
+        return core, mouth_mask & (rgba[:, :, 3] > 0)
+    red = rgba[:, :, 0].astype(np.int16)
+    green = rgba[:, :, 1].astype(np.int16)
+    blue = rgba[:, :, 2].astype(np.int16)
+    dist = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 5)
+    near = dist <= float(halo)
+    opaque = rgba[:, :, 3] >= 200
+    tint = near & opaque & (red > green + 5)
+    pale = near & opaque & (dist <= min(2.6, float(halo))) & (red > 175) & (green > 165) & (blue > 165)
+    region = (mouth_mask & opaque) | tint | pale | core
+    ys, xs = np.where(mouth_mask | core)
+    if len(xs) == 0:
+        return core, region
+    pad = int(np.ceil(float(halo))) + 6
+    height, width = rgba.shape[:2]
+    roi = np.zeros((height, width), bool)
+    roi[max(0, int(ys.min()) - pad):min(height, int(ys.max()) + pad + 1), max(0, int(xs.min()) - pad):min(width, int(xs.max()) + pad + 1)] = True
+    region = _dilate_px(region, 2) & roi & opaque
+    region = region | core
+    return core, region
+
+
+def fill_local_shading(rgb, region, blur):
+    """Replace `region` with neighboring color, then blur only inside the region.
+
+    The boundary stays on the nearest outside pixel so the edit is continuous.
+    The blur removes a leftover arc that nearest-neighbor fill would trace.
+    """
+    region = np.asarray(region).astype(bool)
+    out = np.array(rgb, copy=True)
+    if not np.any(region):
+        return out
+    donors = ~region
+    if not np.any(donors):
+        return out
+    indices = distance_transform_edt(~donors, return_indices=True)[1]
+    filled = out.copy()
+    filled[region] = out[indices[0][region], indices[1][region]]
+    sigma = float(blur)
+    if sigma > 0:
+        radius = max(3, int(round(sigma * 6.0)) | 1)
+        blurred = cv2.GaussianBlur(filled, (radius, radius), sigma)
+        dist = cv2.distanceTransform(region.astype(np.uint8), cv2.DIST_L2, 5)
+        weight = np.clip(dist / max(sigma, 1.0), 0.0, 1.0)[:, :, None]
+        mixed = filled.astype(np.float32) * (1.0 - weight) + blurred.astype(np.float32) * weight
+        out[region] = np.clip(np.round(mixed[region]), 0, 255).astype(np.uint8)
+    else:
+        out[region] = filled[region]
+    return out
+
+
+def _tapered_blur(rgb, weight, sigma, vertical=False, cover=None):
+    """Blend toward a blur. Weight 0 leaves the pixel unchanged.
+
+    `vertical` blurs only up and down, which removes a horizontal contour
+    without spreading the silhouette sideways. `cover` marks pixels whose RGB
+    is real. Outside pixels are filled from the nearest covered color first,
+    so the kernel does not pull black out of transparent texels.
+    """
+    weight = np.asarray(weight, np.float32)
+    if float(weight.max()) <= 0 or float(sigma) <= 0:
+        return rgb.copy()
+    source = np.array(rgb, copy=True)
+    if cover is not None and np.any(cover):
+        outside = ~np.asarray(cover).astype(bool)
+        if np.any(outside):
+            source[outside] = _nearest_rgb(rgb, np.asarray(cover).astype(bool))[outside]
+    radius = max(3, int(round(float(sigma) * 6.0)) | 1)
+    if vertical:
+        kernel = cv2.getGaussianKernel(radius, float(sigma))
+        horizontal = np.ones((1, 1), kernel.dtype)
+        blurred = cv2.sepFilter2D(source, cv2.CV_32F, horizontal, kernel)
+    else:
+        blurred = cv2.GaussianBlur(source, (radius, radius), float(sigma))
+    mix = weight[:, :, None]
+    mixed = source.astype(np.float32) * (1.0 - mix) + blurred.astype(np.float32) * mix
+    return np.clip(np.round(mixed), 0, 255).astype(np.uint8)
+
+
+def _seam_weight(repaired, radius):
+    """Localized weight around the dorsal base and the pectoral junctions."""
+    body = repaired["layers"]["body"]
+    height, width = body.shape[:2]
+    solid = body[:, :, 3] >= 250
+    boundary = (_dilate_px(solid, 1) & ~cv2.erode(solid.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool))
+    if not np.any(boundary):
+        boundary = solid
+    dist = cv2.distanceTransform((~boundary).astype(np.uint8), cv2.DIST_L2, 5)
+    near = np.clip(1.0 - dist / float(radius), 0.0, 1.0).astype(np.float32)
+    opaque = repaired["composite"][:, :, 3] >= 200
+    weight = np.zeros((height, width), np.float32)
+    masks = repaired["masks"]
+    yy, xx = np.ogrid[:height, :width]
+    dorsal = masks.get("dorsal_observed")
+    if dorsal is not None and np.any(dorsal):
+        ys, xs = np.where(dorsal)
+        # The pale line sits on the base and on the first body rows under it.
+        # Extend below the fin so a later 3x resample cannot ring that step.
+        base_y = float(np.percentile(ys, 94))
+        below = float(radius) + 4.0
+        band = (xx >= int(xs.min()) - 3) & (xx <= int(xs.max()) + 3) & (yy >= base_y - float(radius)) & (yy <= base_y + below)
+        fall = np.maximum(base_y - yy, 0.0) / float(radius) + np.maximum(yy - base_y, 0.0) / below
+        dorsal_w = np.clip(1.0 - fall, 0.0, 1.0).astype(np.float32)
+        weight = np.maximum(weight, dorsal_w * band * opaque)
+    for name in ("pectoral_left", "pectoral_right"):
+        fin = masks.get(name + "_observed")
+        if fin is None or not np.any(fin):
+            continue
+        ys, xs = np.where(fin)
+        region = (
+            (yy >= int(ys.min()) - 4)
+            & (yy <= int(ys.max()) + 4)
+            & (xx >= int(xs.min()) - 4)
+            & (xx <= int(xs.max()) + 4)
+        )
+        weight = np.maximum(weight, near * region * opaque)
+    # The outer silhouette is handled by the edge pass. Keep this band off that rim.
+    outer = np.abs(signed_distance(repaired["composite"][:, :, 3] >= 128)) <= 2.4
+    weight[outer] = 0.0
+    return weight
+
+
+def _apply_outer_edge(layer, apply, coverage, keep_alpha=None):
+    """Anti-alias one layer inside `apply`. Pixels outside `apply` are copied.
+
+    `keep_alpha` pixels are recolored but keep their coverage, so a smoothed
+    fin edge cannot open a crack against the body. Alpha there may still rise.
+    """
+    out = layer.copy()
+    if not np.any(apply):
+        return out
+    new_alpha = np.clip(np.round(np.asarray(coverage) * 255.0), 0, 255).astype(np.uint8)
+    donors = (layer[:, :, 3] >= 250) & (~apply)
+    if not np.any(donors):
+        donors = layer[:, :, 3] >= 250
+    if np.any(donors):
+        out[apply, :3] = _nearest_rgb(layer, donors)[apply]
+    if keep_alpha is None:
+        write = apply
+    else:
+        held = np.asarray(keep_alpha).astype(bool)
+        write = apply & ~held
+        grow = apply & held & (new_alpha > out[:, :, 3])
+        out[grow, 3] = new_alpha[grow]
+    out[write, 3] = new_alpha[write]
+    clear = out[:, :, 3] == 0
+    out[clear, :3] = 0
+    return out
+
+
+def _pectoral_opaque(layers, threshold=128):
+    mask = None
+    for name, layer in layers.items():
+        if not name.startswith("pectoral_") or name.endswith("_under"):
+            continue
+        part = layer[:, :, 3] >= threshold
+        mask = part if mask is None else (mask | part)
+    if mask is None:
+        mask = np.zeros(next(iter(layers.values())).shape[:2], bool)
+    return mask
+
+
+def _seal_junction_alpha(layers, reference_layers, order, radius):
+    """Put coverage back where the edge pass opened a body/fin crack.
+
+    Outer stair teeth stay removed. A pixel is restored only when the reference
+    composite was opaque, the new composite is clear, and both the body and a
+    pectoral fin are still nearby.
+    """
+    reference = composite_layers(reference_layers, order)
+    current = composite_layers(layers, order)
+    opened = (reference[:, :, 3] >= 128) & (current[:, :, 3] < 96)
+    if not np.any(opened):
+        return 0
+    body = (layers["body"][:, :, 3] >= 160) | (reference_layers["body"][:, :, 3] >= 160)
+    fin = _pectoral_opaque(layers, 160) | _pectoral_opaque(reference_layers, 160)
+    joint = opened & _dilate_px(body, int(radius)) & _dilate_px(fin, int(radius))
+    restored = 0
+    for name in reversed(list(order)):
+        owned = joint & (reference_layers[name][:, :, 3] >= 128)
+        if not np.any(owned):
+            continue
+        donors = reference_layers[name][:, :, 3] >= 250
+        if np.any(donors):
+            color = _nearest_rgb(reference_layers[name], donors)
+        else:
+            color = reference_layers[name][:, :, :3]
+        layers[name][owned, :3] = color[owned]
+        layers[name][owned, 3] = np.maximum(layers[name][owned, 3], reference_layers[name][owned, 3])
+        restored += int(owned.sum())
+        joint[owned] = False
+        if not np.any(joint):
+            break
+    return restored
+
+
+def _resample_centers(field, scale):
+    """Sample `field` at the centers of a `scale` times finer grid."""
+    field = np.asarray(field, np.float32)
+    height, width = field.shape[:2]
+    if int(scale) == 1:
+        return field.copy()
+    ys = (np.arange(height * int(scale), dtype=np.float32) + 0.5) / float(scale) - 0.5
+    xs = (np.arange(width * int(scale), dtype=np.float32) + 0.5) / float(scale) - 0.5
+    map_x = np.broadcast_to(xs, (ys.size, xs.size)).copy()
+    map_y = np.broadcast_to(ys[:, None], (ys.size, xs.size)).copy()
+    return cv2.remap(field, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _upsample_mask(mask, scale):
+    if int(scale) == 1:
+        return np.asarray(mask).astype(bool)
+    image = np.asarray(mask).astype(np.uint8) * 255
+    up = cv2.resize(image, (image.shape[1] * int(scale), image.shape[0] * int(scale)), interpolation=cv2.INTER_NEAREST)
+    return up > 0
+
+
+def refine_native_appearance(repaired, params=None):
+    """Clean the native R1 layers inside documented bands.
+
+    Bands: outer silhouette, dorsal-base and pectoral-junction color, and the
+    smile fringe. Underlaps are copied. Pivots and the root/free split stay.
+    """
+    params = dict(REFINE_DEFAULTS, **(params or {}))
+    source_layers = repaired["layers"]
+    layers = {name: layer.copy() for name, layer in source_layers.items()}
+    composite = repaired["composite"]
+    comp_mask = composite[:, :, 3] >= 128
+    comp_smooth, comp_raw = smooth_signed_distance(comp_mask, params["sigma"], params["max_shift"])
+    silhouette = (np.abs(comp_raw) <= float(params["band"])) | (np.abs(comp_smooth) <= float(params["aa"]) + 0.35)
+    body = layers["body"]
+    body_covers = body[:, :, 3] >= 128
+    seam = _seam_weight(repaired, params["seam_radius"])
+    seam_band = seam > 0
+    dorsal_only = np.zeros_like(seam)
+    dorsal = repaired["masks"].get("dorsal_observed")
+    if dorsal is not None and np.any(dorsal):
+        ys, xs = np.where(dorsal)
+        yy, xx = np.ogrid[:seam.shape[0], :seam.shape[1]]
+        dorsal_only = seam * ((xx >= int(xs.min()) - 3) & (xx <= int(xs.max()) + 3) & (yy <= int(ys.max()) + 6))
+    pectoral_only = np.clip(seam - dorsal_only, 0.0, 1.0)
+    for name in ("body", "dorsal_front", "dorsal_root", "pectoral_left_front", "pectoral_left_root", "pectoral_right_front", "pectoral_right_root"):
+        if name not in layers or not np.any(seam_band):
+            continue
+        painted = layers[name][:, :, :3]
+        cover = layers[name][:, :, 3] >= 250
+        if np.any(dorsal_only > 0.02):
+            painted = _tapered_blur(painted, dorsal_only, params["seam_sigma"], vertical=True, cover=cover)
+        if np.any(pectoral_only > 0.02):
+            painted = _tapered_blur(painted, pectoral_only, params["seam_sigma"] * 0.85, vertical=False, cover=cover)
+        keep = layers[name][:, :, 3] > 0
+        layers[name][keep, :3] = painted[keep]
+
+    mouth_rgba = np.zeros_like(composite)
+    # The smile color is on the mouth layer. The body already holds the old fill.
+    mouth_rgba[source_layers["mouth_rest"][:, :, 3] > 0] = source_layers["mouth_rest"][source_layers["mouth_rest"][:, :, 3] > 0]
+    # Pale fringe that was left on the body still has the source color there.
+    mouth_source = mouth_rgba.copy()
+    body_visible = layers["body"][:, :, 3] > 0
+    # Sample fringe color from the original keyed composite so pale pixels are visible to the mask.
+    probe = composite.copy()
+    core, reconstruct = smile_reconstruct_mask(probe, repaired["masks"].get("mouth_observed", np.zeros(comp_mask.shape, bool)), params["mouth_halo"])
+    if "mouth_observed" not in repaired["masks"]:
+        core = np.zeros(comp_mask.shape, bool)
+        reconstruct = np.zeros(comp_mask.shape, bool)
+    if np.any(reconstruct):
+        filled = fill_local_shading(layers["body"][:, :, :3], reconstruct & body_visible, params["mouth_blur"])
+        layers["body"][body_visible, :3] = filled[body_visible]
+    mouth_shape = source_layers["mouth_rest"][:, :, 3] >= 128
+    observed = repaired["masks"].get("mouth_observed")
+    if observed is not None and np.any(observed):
+        mouth_shape = np.asarray(observed).astype(bool)
+    mouth_sdf = None
+    if np.any(mouth_shape) and np.any(core):
+        coverage = contour_coverage(mouth_shape, 1, params["mouth_window"], params["mouth_max_shift"], params["supersample"])
+        alpha = np.clip(np.round(coverage * 255.0), 0, 255).astype(np.uint8)
+        color = _nearest_rgb(probe, core)
+        mouth = np.zeros_like(layers["mouth_rest"])
+        visible = alpha > 0
+        mouth[visible, :3] = color[visible]
+        mouth[:, :, 3] = alpha
+        # Light anti-alias only. The footprint stays the original smile.
+        allow = _dilate_px(mouth_shape, 1)
+        mouth[~allow, 3] = 0
+        mouth[mouth[:, :, 3] == 0, :3] = 0
+        layers["mouth_rest"] = mouth
+    else:
+        layers["mouth_rest"] = np.zeros_like(layers["mouth_rest"])
+
+    edge_bands = {}
+    for name in list(layers):
+        if name.endswith("_under") or name == "mouth_rest":
+            continue
+        # Distance is taken from the R1 alpha, before this edge edit.
+        source_alpha = source_layers[name][:, :, 3] >= 128
+        _smooth, raw = smooth_signed_distance(source_alpha, params["sigma"], params["max_shift"])
+        own = np.abs(raw) <= float(params["band"])
+        if name == "body":
+            visible = np.ones(own.shape, bool)
+        else:
+            visible = ~body_covers
+        apply = silhouette & own & visible
+        edge_bands[name] = apply
+        coverage = contour_coverage(source_alpha, 1, params["contour_window"], params["max_shift"], params["supersample"])
+        layers[name] = _apply_outer_edge(layers[name], apply, coverage)
+    sealed = _fill_junction_cracks(layers, repaired["order"], max(2, int(round(float(params["joint_keep"])))))
+    for name in list(layers):
+        if name.endswith("_under") or name == "mouth_rest":
+            continue
+        layers[name] = _decontaminate_rim(layers[name], 2)
+
+    order = list(repaired["order"])
+    refined_composite = composite_layers(layers, order)
+    changed = {}
+    for name, layer in layers.items():
+        changed[name] = np.any(layer != source_layers[name], axis=2)
+    any_changed = np.zeros(comp_mask.shape, bool)
+    for mask in changed.values():
+        any_changed |= mask
+    before_edge = comp_mask
+    after_edge = refined_composite[:, :, 3] >= 128
+    shift = mask_shift(before_edge, after_edge)
+    off = dict(layers)
+    off["mouth_rest"] = np.zeros_like(off["mouth_rest"])
+    mouth_off = composite_layers(off, order)
+    masks = dict(repaired["masks"])
+    masks["body_reconstructed"] = reconstruct
+    masks["mouth_observed"] = mouth_shape
+    masks["mouth_shape"] = mouth_shape
+    masks["pink_core"] = core
+    masks["silhouette_band"] = silhouette
+    masks["seam_band"] = seam_band
+    masks["mouth_band"] = reconstruct
+    # Blur kernels and rim decontamination reach a few pixels past the
+    # geometric bands. Interior equality uses this padded union.
+    masks["edit_band"] = _dilate_px(silhouette | seam_band | reconstruct, 5)
+    masks["changed"] = any_changed
+    mouth_rgb = layers["mouth_rest"]
+    pale_mouth = (
+        (mouth_rgb[:, :, 0] > 180)
+        & (mouth_rgb[:, :, 1] > 160)
+        & (mouth_rgb[:, :, 2] > 150)
+        & (mouth_rgb[:, :, 3] > 200)
+    )
+    report = {
+        "params": {key: params[key] for key in REFINE_DEFAULTS},
+        "silhouette_shift": shift,
+        "roughness_before": contour_roughness(before_edge),
+        "roughness_after": contour_roughness(after_edge),
+        "changed_pixels": int(any_changed.sum()),
+        "silhouette_band_pixels": int(silhouette.sum()),
+        "seam_band_pixels": int(seam_band.sum()),
+        "mouth_band_pixels": int(reconstruct.sum()),
+        "pink_core_pixels": int(core.sum()),
+        "mouth_off_pink": pink_residual_count(mouth_off, _dilate_px(reconstruct, 2) if np.any(reconstruct) else reconstruct),
+        "mouth_pale_fringe": int(pale_mouth.sum()),
+        "junction_sealed": int(sealed),
+    }
+    return {
+        "layers": layers,
+        "masks": masks,
+        "composite": refined_composite,
+        "order": order,
+        "pivots": repaired["pivots"],
+        "circle": repaired["circle"],
+        "source_pivots": repaired.get("source_pivots", {}),
+        "repair": dict(repaired["repair"], edge_model="narrow-band subpixel contour, junction color, smile-fringe fill"),
+        "refine": report,
+        "changed": changed,
+        "edge_bands": edge_bands,
+        "mouth_sdf": mouth_sdf,
+        "dorsal_weight": dorsal_only,
+        "source_alpha": {name: source_layers[name][:, :, 3] >= 128 for name in edge_bands},
+    }
+
+
+def _working_donor_rgb(rgba, band):
+    donors = (rgba[:, :, 3] >= 250) & (~band)
+    if not np.any(donors):
+        donors = rgba[:, :, 3] >= 250
+    if not np.any(donors):
+        return rgba[:, :, :3]
+    return _nearest_rgb(rgba, donors)
+
+
+def _upsample_weight(weight, scale):
+    weight = np.asarray(weight, np.float32)
+    if int(scale) == 1:
+        return weight.copy()
+    return cv2.resize(
+        weight,
+        (weight.shape[1] * int(scale), weight.shape[0] * int(scale)),
+        interpolation=cv2.INTER_LINEAR,
+    )
+
+
+def _fill_junction_cracks(layers, order, radius):
+    """Paint pixels that opened between the body and a pectoral fin.
+
+    The test is distance to both opaque masses, so the outer silhouette is not
+    filled and the fin does not grow a web.
+    """
+    radius = int(radius)
+    if radius <= 0 or "body" not in layers:
+        return 0
+    body = layers["body"][:, :, 3] >= 220
+    if not np.any(body):
+        return 0
+    owners = {}
+    for side in ("left", "right"):
+        part = np.zeros(body.shape, bool)
+        front_name = "pectoral_%s_front" % side
+        for piece in ("front", "root"):
+            name = "pectoral_%s_%s" % (side, piece)
+            if name in layers:
+                part |= layers[name][:, :, 3] >= 220
+        if np.any(part) and front_name in layers:
+            owners[side] = part
+    if not owners:
+        return 0
+    comp = composite_layers(layers, order)
+    near_fin = np.zeros(body.shape, bool)
+    for part in owners.values():
+        near_fin |= _dilate_px(part, radius)
+    crack = (comp[:, :, 3] < 210) & _dilate_px(body, radius) & near_fin
+    if not np.any(crack):
+        return 0
+    dist_body = cv2.distanceTransform((~body).astype(np.uint8), cv2.DIST_L2, 5)
+    dist = {"body": dist_body}
+    for side, part in owners.items():
+        dist[side] = cv2.distanceTransform((~part).astype(np.uint8), cv2.DIST_L2, 5)
+    keys = [key for key in ("body", "left", "right") if key in dist]
+    choice = np.stack([dist[key] for key in keys], axis=0).argmin(axis=0)
+    filled = 0
+    for index, key in enumerate(keys):
+        target = crack & (choice == index)
+        if not np.any(target):
+            continue
+        if key == "body":
+            name = "body"
+            donors = body
+        else:
+            # The root stays parented to the body. Painting the rotating front
+            # would swing these pixels out as detached specks.
+            name = "pectoral_%s_root" % key
+            donors = owners[key]
+        color = _nearest_rgb(layers[name], donors)
+        layers[name][target, :3] = color[target]
+        layers[name][target, 3] = 255
+        filled += int(target.sum())
+    return filled
+
+
+def _seal_sandwich_holes(layers, order):
+    """Close clear pixels left between the body and a fin.
+
+    The radius-limited junction fill can stop one pixel short of a diagonal
+    crook. That pixel is a containment hole at working resolution. Paint it on
+    the body so the free fin cannot rotate it off the character.
+    """
+    if "body" not in layers:
+        return 0, np.zeros((0, 0), bool)
+    comp = composite_layers(layers, order)
+    alpha = comp[:, :, 3]
+    body = layers["body"][:, :, 3] > 200
+    fin = (alpha > 200) & (~body)
+    clear = alpha < 32
+    sandwiched = np.zeros(alpha.shape, bool)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        sandwiched |= _shift_bool(fin, dy, dx) & _shift_bool(body, -dy, -dx)
+    holes = clear & sandwiched
+    count = int(holes.sum())
+    if count == 0:
+        return 0, holes
+    donors = alpha > 200
+    color = _nearest_rgb(comp, donors)
+    layers["body"][holes, :3] = color[holes]
+    layers["body"][holes, 3] = 255
+    return count, holes
+
+
+def _decontaminate_rim(layer, radius):
+    """Replace rim RGB with the nearest opaque interior color. Alpha stays."""
+    alpha = layer[:, :, 3]
+    if int(alpha.max()) == 0:
+        return layer
+    rim = (alpha > 0) & _dilate_px(alpha == 0, int(radius))
+    donors = (alpha >= 250) & ~rim
+    if (not np.any(rim)) or (not np.any(donors)):
+        return layer
+    out = layer.copy()
+    out[rim, :3] = _nearest_rgb(layer, donors)[rim]
+    return out
+
+
+def apply_working_edges(native, r1_working_layers, scale, params=None):
+    """Replace working-resolution band pixels. Interior R1 pixels stay identical.
+
+    Silhouette alpha is the area-sampled smoothed contour, so the 3x enlargement
+    does not rebuild the source stair.
+    """
+    params = dict(REFINE_DEFAULTS, **(params or {}))
+    scale = int(scale)
+    changed = native["changed"]
+    pad = int(params["lanczos_pad"])
+    layers = {}
+    affected = {}
+    for name, r1_layer in r1_working_layers.items():
+        native_layer = native["layers"][name]
+        refined_up = upscale_rgba_clean(native_layer, scale)
+        region = _upsample_mask(_dilate_px(changed.get(name, np.zeros(native_layer.shape[:2], bool)), pad), scale)
+        out = r1_layer.copy()
+        if np.any(region):
+            out[region] = refined_up[region]
+        if name.endswith("_under"):
+            layers[name] = r1_layer.copy()
+            affected[name] = np.zeros(r1_layer.shape[:2], bool)
+            continue
+        if name != "mouth_rest":
+            source_alpha = native.get("source_alpha", {}).get(name)
+            band_native = native.get("edge_bands", {}).get(name)
+            if source_alpha is not None and band_native is not None and np.any(band_native):
+                coverage = contour_coverage(
+                    source_alpha, scale, params["contour_window"], params["max_shift"], params["supersample"],
+                )
+                band = _upsample_mask(_dilate_px(band_native, 1), scale)
+                if np.any(band):
+                    alpha = np.clip(np.round(coverage * 255.0), 0, 255).astype(np.uint8)
+                    color = _working_donor_rgb(out, band)
+                    out[band, :3] = color[band]
+                    out[band, 3] = alpha[band]
+                    clear = out[:, :, 3] == 0
+                    out[clear, :3] = 0
+                    region = region | band
+        else:
+            shape = native["masks"].get("mouth_shape")
+            core = native["masks"].get("pink_core")
+            if shape is not None and np.any(shape):
+                coverage = contour_coverage(
+                    shape, scale, params["mouth_window"], params["mouth_max_shift"], params["supersample"],
+                )
+                alpha = np.clip(np.round(coverage * 255.0), 0, 255).astype(np.uint8)
+                # Clip outside the smile, but past the anti-aliased ramp. A nearest
+                # upsample of the native mask would cut the ramp back into stairs.
+                allow = _dilate_px(_upsample_mask(shape, scale), int(scale) * 2)
+                alpha = np.where(allow, alpha, 0).astype(np.uint8)
+                native_mouth = native["layers"]["mouth_rest"]
+                donors = native_mouth[:, :, 3] >= 250
+                if core is not None and np.any(core):
+                    donors = donors & np.asarray(core).astype(bool)
+                color_native = _nearest_rgb(native_mouth, donors) if np.any(donors) else native_mouth[:, :, :3]
+                color_native = cv2.GaussianBlur(color_native, (0, 0), 0.75)
+                color = cv2.resize(
+                    color_native,
+                    (color_native.shape[1] * scale, color_native.shape[0] * scale),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+                out[:, :, :] = 0
+                visible = alpha > 0
+                out[visible, :3] = color[visible]
+                out[:, :, 3] = alpha
+                region = np.any(out != r1_layer, axis=2)
+        layers[name] = out
+        affected[name] = region
+    dorsal_native = native.get("dorsal_weight")
+    if dorsal_native is not None and float(np.max(dorsal_native)) > 0.0:
+        dorsal_w = np.clip(_upsample_weight(dorsal_native, scale) * 2.0, 0.0, 1.0)
+        sigma = max(6.0, float(params["seam_sigma"]) * float(scale) * 1.6)
+        touch = dorsal_w > 0.02
+        for name in ("body", "dorsal_front", "dorsal_root"):
+            if name not in layers:
+                continue
+            layer = layers[name]
+            painted = _tapered_blur(
+                layer[:, :, :3], dorsal_w, sigma, vertical=True, cover=layer[:, :, 3] >= 250,
+            )
+            keep_px = layer[:, :, 3] > 0
+            layer[keep_px, :3] = painted[keep_px]
+            layers[name] = layer
+            affected[name] = affected[name] | touch
+    order = list(native["order"])
+    sealed = _fill_junction_cracks(layers, order, 3)
+    sandwich, sandwich_mask = _seal_sandwich_holes(layers, order)
+    sealed += sandwich
+    if "body" in affected:
+        affected["body"] = affected["body"] | sandwich_mask
+    for name in list(layers):
+        if name.endswith("_under") or name == "mouth_rest":
+            continue
+        layers[name] = _decontaminate_rim(layers[name], 4)
+        affected[name] = affected[name] | ((layers[name][:, :, 3] > 0) & _dilate_px(layers[name][:, :, 3] == 0, 4))
+    any_affected = np.zeros(next(iter(layers.values())).shape[:2], bool)
+    for mask in affected.values():
+        any_affected |= mask
+    return {
+        "layers": layers,
+        "affected": any_affected,
+        "affected_pixels": int(any_affected.sum()),
+        "junction_sealed": int(sealed),
+        "sandwich_sealed": int(sandwich),
+        "order": order,
+        "composite": composite_layers(layers, order),
+    }
+
+
+def edge_halo_score(rgba, band, background):
+    """Mean absolute RGB error of the band composited on `background` versus the interior color.
+
+    A green or pale fringe raises the score. Interior color is the nearest opaque pixel outside the band.
+    """
+    band = np.asarray(band).astype(bool)
+    if not np.any(band):
+        return 0.0
+    donors = (rgba[:, :, 3] >= 250) & (~band)
+    if not np.any(donors):
+        return 0.0
+    interior = _nearest_rgb(rgba, donors).astype(np.float32)
+    straight = rgba[:, :, :3].astype(np.float32)
+    alpha = rgba[:, :, 3:4].astype(np.float32) / 255.0
+    bg = np.array(background, np.float32)
+    composite = straight * alpha + bg * (1.0 - alpha)
+    expected = interior * alpha + bg * (1.0 - alpha)
+    delta = np.abs(composite - expected)
+    return float(delta[band].mean())
