@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Yellow front mouth rig manifest, revision R1",
+  "description": "Y01-B1-R1. Indices 1, 2, 5 and 6 are repainted. Indices 0, 3 and 4 stay the Y01-B1 drawings. This file does not replace library/yellow_front_mouth_rig.schema.json or library/yellow_front_rig.schema.json.",
+  "type": "object",
+  "required": ["character", "view", "stage", "working_canvas", "mouths", "invalid_index_policy", "controls", "revised_indices"],
+  "properties": {
+    "character": {"const": "yellow_baby_shark"},
+    "view": {"const": "front"},
+    "stage": {"const": "Y01-B1-R1"},
+    "working_canvas": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"type": "integer"}
+    },
+    "revised_indices": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {"type": "integer"}
+    },
+    "invalid_index_policy": {"type": "string"},
+    "mouths": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "required": ["index", "semantic", "origin", "file", "teeth", "tongue"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 6},
+          "semantic": {"type": "string"},
+          "origin": {"enum": ["observed", "authored"]},
+          "file": {"type": "string"},
+          "teeth": {"type": "boolean"},
+          "tongue": {"type": "boolean"},
+          "approximate_phoneme_coverage": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "controls": {"type": "object"}
+  }
+}
