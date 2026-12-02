@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Yellow front mouth rig manifest",
+  "description": "Y01-B1. Seven mouth layers on the unchanged Y01-A-R2 body and fins. Gaze and blink stay placeholders. This file does not replace library/yellow_front_rig.schema.json.",
+  "type": "object",
+  "required": ["character", "view", "stage", "working_canvas", "mouths", "invalid_index_policy", "controls"],
+  "properties": {
+    "character": {"const": "yellow_baby_shark"},
+    "view": {"const": "front"},
+    "stage": {"const": "Y01-B1"},
+    "working_canvas": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"type": "integer"}
+    },
+    "invalid_index_policy": {"type": "string"},
+    "mouths": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "required": ["index", "semantic", "origin", "file", "teeth", "tongue"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 6},
+          "semantic": {"type": "string"},
+          "origin": {"enum": ["observed", "authored"]},
+          "file": {"type": "string"},
+          "teeth": {"type": "boolean"},
+          "tongue": {"type": "boolean"},
+          "approximate_phoneme_coverage": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "controls": {"type": "object"}
+  }
+}
