@@ -7,7 +7,7 @@
   "properties": {
     "character": {"const": "yellow_baby_shark"},
     "view": {"const": "front"},
-    "stage": {"const": "Y01-A"},
+    "stage": {"enum": ["Y01-A", "Y01-A-R1"]},
     "native_canvas": {
       "type": "array",
       "minItems": 2,

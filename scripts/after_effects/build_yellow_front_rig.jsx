@@ -1,7 +1,22 @@
 #target aftereffects
 (function () {
     var root = new File($.fileName).parent.parent.parent.fsName;
-    var buildFile = new File(root + "/assets/prepared/yellow/front/rig_build.json");
+    var buildPath = root + "/assets/prepared/yellow/front/rig_build.json";
+    var jobFile = new File(root + "/output/yellow_front_job.json");
+    var job = null;
+    if (jobFile.exists) {
+        jobFile.encoding = "UTF-8";
+        jobFile.open("r");
+        var jobText = jobFile.read();
+        jobFile.close();
+        var parsedJob = eval("(" + jobText + ")");
+        if (parsedJob.action === "build") {
+            job = parsedJob;
+            if (parsedJob.build_json) buildPath = parsedJob.build_json;
+            jobFile.remove();
+        }
+    }
+    var buildFile = new File(buildPath);
     if (!buildFile.exists) throw new Error("Missing " + buildFile.fsName);
     buildFile.encoding = "UTF-8";
     buildFile.open("r");
@@ -38,6 +53,63 @@
         var text = String(value);
         while (text.length < 4) text = "0" + text;
         return text;
+    }
+    function isTemporary(path) {
+        if (!path) return false;
+        var text = String(path).replace(/\\/g, "/");
+        var lower = text.toLowerCase();
+        var roots = ["/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/var/folders/", "/private/var/folders/"];
+        var i;
+        for (i = 0; i < roots.length; i++) if (lower.indexOf(roots[i]) === 0) return true;
+        var parts = text.split("/");
+        for (i = 0; i < parts.length; i++) {
+            var name = parts[i].toLowerCase();
+            if (name === "trash" || name === ".trash" || name === "staging") return true;
+            if (name.length >= 8 && name.substring(name.length - 8) === ".staging") return true;
+        }
+        return false;
+    }
+    function assertNoUnsavedWork() {
+        var items = 0;
+        var dirty = false;
+        try { items = app.project.numItems; } catch (err0) { items = 0; }
+        try { dirty = app.project.dirty === true; } catch (err1) { dirty = false; }
+        if (items > 0 && dirty) {
+            var name = "(untitled)";
+            try { if (app.project.file) name = app.project.file.fsName; } catch (err2) {}
+            throw new Error("Refusing to discard unsaved AE changes in " + name);
+        }
+    }
+    function waitForFile(file) {
+        // File.exists and File.length are cached on the object. Poll a new
+        // object so a frame that lands after the first check is still seen.
+        var path = file.fsName;
+        var last = -1;
+        var stable = 0;
+        var current;
+        for (var i = 0; i < 300; i++) {
+            current = new File(path);
+            if (current.exists && current.length > 0 && current.length === last) {
+                stable++;
+                if (stable >= 2) return;
+            } else {
+                stable = 0;
+                if (current.exists) last = current.length;
+            }
+            $.sleep(100);
+        }
+        current = new File(path);
+        throw new Error("render missing " + path + " exists=" + current.exists + " length=" + current.length);
+    }
+    function bestQuality(layer) {
+        try { layer.quality = LayerQuality.BEST; } catch (qErr) { say("quality " + qErr); }
+    }
+    function findComp(name) {
+        for (var i = 1; i <= app.project.numItems; i++) {
+            var item = app.project.item(i);
+            if (item instanceof CompItem && item.name === name) return item;
+        }
+        throw new Error("missing comp " + name);
     }
     function findLayer(comp, name) {
         for (var i = 1; i <= comp.numLayers; i++) {
@@ -83,6 +155,8 @@
     try {
         app.beginSuppressDialogs();
         say("START ae=" + app.version);
+        if (isTemporary(spec.footage_dir)) throw new Error("refusing temporary footage " + spec.footage_dir);
+        assertNoUnsavedWork();
         try { app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); } catch (closeErr) { say("close " + closeErr); }
         app.newProject();
         try { app.project.bitsPerChannel = 8; } catch (bitErr) { say("bits " + bitErr); }
@@ -150,6 +224,7 @@
             art.motionBlur = false;
             art.guideLayer = false;
             art.threeDLayer = false;
+            bestQuality(art);
             art.startTime = 0;
             art.inPoint = 0;
             art.outPoint = duration;
@@ -207,7 +282,8 @@
         if (mouthErr && mouthErr !== "null" && mouthErr !== "undefined" && mouthErr !== "") throw new Error("mouth " + mouthErr);
 
         try {
-            var marker = new MarkerValue("Y01-A rest mouth only. Gaze, blink, and MOUTH_INDEX other than 0 are placeholders.");
+            var markerText = spec.marker ? String(spec.marker) : "Y01-A rest mouth only. Gaze, blink, and MOUTH_INDEX other than 0 are placeholders.";
+            var marker = new MarkerValue(markerText);
             master.markerProperty.setValueAtTime(0, marker);
         } catch (markerErr) { say("marker " + markerErr); }
 
@@ -220,6 +296,8 @@
             layer.name = source.name;
             layer.motionBlur = false;
             layer.threeDLayer = false;
+            bestQuality(layer);
+            bestQuality(bg);
             var form = layer.property("ADBE Transform Group");
             setVec(form.property("ADBE Anchor Point"), spec.review.anchor);
             setVec(form.property("ADBE Position"), spec.review.position);
@@ -236,24 +314,59 @@
             else easeKeys(prop, keySpec.keys);
         }
         var demo = placeReview("YB_FRONT_DEMO", demoRig, duration);
-        var projectFile = new File(out.fsName + "/YellowBabyShark_FrontRig.aep");
+        var projectName = spec.project_name ? String(spec.project_name) : "YellowBabyShark_FrontRig.aep";
+        if (projectName.indexOf("/") >= 0 || projectName.indexOf("\\") >= 0) throw new Error("bad project name");
+        var projectFile = new File(out.fsName + "/" + projectName);
+        var protectedOriginal = new File(root + "/output/Y01-A/YellowBabyShark_FrontRig.aep");
+        if (projectFile.fsName === protectedOriginal.fsName) throw new Error("refusing to overwrite the Y01-A baseline AEP");
         app.project.save(projectFile);
         say("SAVED " + projectFile.fsName);
 
         var renderDir = new Folder(out.fsName + "/renders");
         if (!renderDir.exists) renderDir.create();
-        master.saveFrameToPng(0, new File(renderDir.fsName + "/neutral_working.png"));
+        var neutralWorking = new File(renderDir.fsName + "/neutral_working.png");
+        var neutralHd = new File(renderDir.fsName + "/neutral_hd.png");
+        master.saveFrameToPng(0, neutralWorking);
+        waitForFile(neutralWorking);
         say("RENDER neutral_working");
-        neutral.saveFrameToPng(0, new File(renderDir.fsName + "/neutral_hd.png"));
+        neutral.saveFrameToPng(0, neutralHd);
+        waitForFile(neutralHd);
         say("RENDER neutral_hd");
+        var stills = spec.qa_stills || [];
+        for (var s = 0; s < stills.length; s++) {
+            var still = stills[s];
+            var stillComp = findComp(still.comp);
+            var undo = [];
+            var sliderList = still.sliders || [];
+            for (var sv = 0; sv < sliderList.length; sv++) {
+                var sliderComp = findComp(sliderList[sv].comp);
+                var control = findLayer(sliderComp, sliderList[sv].control);
+                var effect = control.property("ADBE Effect Parade").property(sliderList[sv].name);
+                if (!effect) throw new Error("missing slider " + sliderList[sv].name);
+                var prop = effect.property(1);
+                undo.push({prop: prop, value: prop.value});
+                prop.setValue(sliderList[sv].value);
+            }
+            var stillFile = new File(out.fsName + "/" + still.file);
+            if (stillFile.parent && !stillFile.parent.exists) stillFile.parent.create();
+            stillComp.saveFrameToPng((still.frame || 0) / stillComp.frameRate, stillFile);
+            waitForFile(stillFile);
+            say("STILL " + still.file + " bytes " + stillFile.length);
+            for (var un = 0; un < undo.length; un++) undo[un].prop.setValue(undo[un].value);
+        }
         var skipDemo = new File(out.fsName + "/SKIP_DEMO");
-        if (skipDemo.exists) {
-            say("SKIP_DEMO set; neutral frames only");
+        var renderDemo = !skipDemo.exists;
+        if (job && job.render_demo === false) renderDemo = false;
+        if (job && job.render_demo === true) renderDemo = true;
+        if (!renderDemo) {
+            say("demo render skipped");
         } else {
             var frames = new Folder(renderDir.fsName + "/demo_frames");
             if (!frames.exists) frames.create();
             for (var frame = 0; frame < spec.demo_frames; frame++) {
-                demo.saveFrameToPng(frame / spec.fps, new File(frames.fsName + "/frame_" + pad(frame) + ".png"));
+                var demoFile = new File(frames.fsName + "/frame_" + pad(frame) + ".png");
+                demo.saveFrameToPng(frame / spec.fps, demoFile);
+                waitForFile(demoFile);
                 if (frame % 30 === 0) say("RENDER demo " + frame);
             }
             say("RENDER demo complete " + spec.demo_frames);
@@ -264,6 +377,9 @@
         var lineNo = "";
         try { lineNo = String(err.line); } catch (lineErr) { lineNo = "?"; }
         say("ERROR " + err.toString() + " line " + lineNo);
+        if (String(err).indexOf("unsaved AE") === -1) {
+            try { app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); } catch (closeFail) {}
+        }
     } finally {
         try { app.endSuppressDialogs(false); } catch (endErr) {}
     }

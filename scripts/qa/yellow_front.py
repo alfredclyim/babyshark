@@ -609,6 +609,409 @@ def crack_pixels(posed, body_rgba, pivot, radius):
     return transparent & body_near & fin_near & (body_rgba[:, :, 3] < 16)
 
 
+# Fixed root plus a feathered free section. The broad rotating dilation used by
+# separate_keyed is not the rig geometry for Y01-A-R1.
+FIN_PIECE_NAMES = ("dorsal", "pectoral_left", "pectoral_right")
+REPAIR_DEFAULTS = {
+    "root_depth": 14.0,
+    "overlap": 10.0,
+    "feather": 5.0,
+    "inset": 6.0,
+    "under_dilate": 4,
+    "under_erode": 8,
+}
+
+
+def _inward_point(origin, circle, inset):
+    vx = float(circle["cx"]) - float(origin[0])
+    vy = float(circle["cy"]) - float(origin[1])
+    norm = float(np.hypot(vx, vy)) or 1.0
+    return [float(origin[0]) + vx / norm * float(inset), float(origin[1]) + vy / norm * float(inset)]
+
+
+def repair_fin_layers(separated, root_depth=14.0, overlap=10.0, feather=5.0, inset=6.0, under_dilate=4, under_erode=8):
+    """Split each fin into a fixed observed root and a feathered free section.
+
+    The free section rotates about a pivot inset into the body. Opaque overlap
+    pixels stay on the root at full alpha and are feathered on the free layer,
+    so the rest composite is unchanged. The hidden underlap is a short fixed
+    fill eroded inside the opaque body. It does not rotate.
+    """
+    if float(overlap) > float(root_depth):
+        raise ValueError("overlap must be <= root_depth")
+    if float(feather) < 0 or float(inset) < 0:
+        raise ValueError("feather and inset must be >= 0")
+    source_layers = separated["layers"]
+    source_pivots = separated["pivots"]
+    circle = separated["circle"]
+    body = source_layers["body"]
+    height, width = body.shape[:2]
+    body_solid = body[:, :, 3] >= 250
+    dist = cv2.distanceTransform((~body_solid).astype(np.uint8), cv2.DIST_L2, 5)
+    cut = float(root_depth) - float(overlap)
+    layers = {
+        "body": body,
+        "mouth_rest": source_layers["mouth_rest"],
+    }
+    pivots = {
+        "body": [float(source_pivots["body"][0]), float(source_pivots["body"][1])],
+        "mouth_rest": [float(source_pivots["mouth_rest"][0]), float(source_pivots["mouth_rest"][1])],
+    }
+    masks = {}
+    for key in ("mouth_observed", "body_observed", "body_reconstructed"):
+        if key in separated["masks"]:
+            masks[key] = separated["masks"][key]
+    for name in FIN_PIECE_NAMES:
+        fin = source_layers[name + "_front"]
+        fin_on = fin[:, :, 3] > 0
+        pivot = _inward_point(source_pivots[name], circle, inset)
+        pivots[name] = pivot
+        root_m = fin_on & (dist <= float(root_depth))
+        free_m = fin_on & (dist >= cut)
+        partial = fin_on & (fin[:, :, 3] < 255)
+        # Partials in the overlap stay on the root only. Two partial copies do not composite back to one.
+        free_draw = free_m & ~(partial & root_m)
+        root = _empty_rgba((height, width))
+        root[root_m] = fin[root_m]
+        free = _empty_rgba((height, width))
+        free[free_draw] = fin[free_draw]
+        if float(feather) > 0:
+            band = free_draw & root_m & (fin[:, :, 3] == 255)
+            scale = _smoothstep((dist - cut) / float(feather))
+            free[band, 3] = np.clip(np.round(scale[band] * 255.0), 0, 255).astype(np.uint8)
+        erode_k = int(under_erode) * 2 + 1
+        inner = cv2.erode(body_solid.astype(np.uint8), np.ones((erode_k, erode_k), np.uint8)) > 0
+        dil_k = max(1, int(under_dilate) * 2 + 1)
+        dilated = cv2.dilate(root_m.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dil_k, dil_k))) > 0
+        hidden = dilated & inner
+        under = _empty_rgba((height, width))
+        if int(hidden.sum()) and int(root_m.sum()):
+            indices = distance_transform_edt(~root_m, return_indices=True)[1]
+            under[hidden, :3] = fin[indices[0][hidden], indices[1][hidden], :3]
+            under[hidden, 3] = 255
+        layers[name + "_root"] = root
+        layers[name + "_front"] = free
+        layers[name + "_under"] = under
+        masks[name + "_observed"] = fin_on
+        masks[name + "_root"] = root_m
+        masks[name + "_free"] = free_draw
+        masks[name + "_feather"] = free_draw & root_m & (fin[:, :, 3] == 255)
+        masks[name + "_reconstructed"] = hidden
+    order = [name + "_under" for name in FIN_PIECE_NAMES]
+    order += [name + "_root" for name in FIN_PIECE_NAMES]
+    order += [name + "_front" for name in FIN_PIECE_NAMES]
+    order += ["body", "mouth_rest"]
+    composite = composite_layers(layers, order)
+    delta = np.abs(composite.astype(np.int16) - separated["composite"].astype(np.int16))
+    if int(delta.max()) != 0:
+        raise RuntimeError("repair changed the rest composite by %s" % int(delta.max()))
+    return {
+        "layers": layers,
+        "masks": masks,
+        "composite": composite,
+        "order": order,
+        "pivots": pivots,
+        "circle": circle,
+        "source_pivots": source_pivots,
+        "repair": {
+            "root_depth": float(root_depth),
+            "overlap": float(overlap),
+            "feather": float(feather),
+            "inset": float(inset),
+            "under_dilate": int(under_dilate),
+            "under_erode": int(under_erode),
+            "model": "fixed observed root, feathered free section, fixed interior underlap",
+        },
+    }
+
+
+def upscale_rgba_clean(rgba, scale):
+    """Premultiplied Lanczos upscale, then extend edge RGB from opaque pixels.
+
+    Partial-alpha RGB from an unpremultiply can ring lighter or darker than the
+    nearby opaque color. The alpha envelope is kept. This does not add detail.
+    """
+    up = upscale_rgba(rgba, scale)
+    opaque = up[:, :, 3] >= 250
+    partial = (up[:, :, 3] > 0) & (~opaque)
+    if (not np.any(partial)) or (not np.any(opaque)):
+        return up
+    indices = distance_transform_edt(~opaque, return_indices=True)[1]
+    cleaned = up.copy()
+    cleaned[partial, :3] = up[indices[0][partial], indices[1][partial], :3]
+    return cleaned
+
+
+def warp_layer_clean(rgba, pivot, degrees):
+    """Rotate straight RGBA. `degrees` matches warp_layer: OpenCV counter-clockwise.
+
+    After Effects positive rotation is clockwise, so pass the negated AE angle.
+    Filtering is done in premultiplied space. Partial RGB is then replaced with
+    the nearest opaque color so the fringe does not go pale or dark.
+    """
+    if abs(float(degrees)) < 1e-8:
+        return rgba.copy()
+    height, width = rgba.shape[:2]
+    src = rgba.astype(np.float32)
+    alpha = src[:, :, 3:4] / 255.0
+    premul = src.copy()
+    premul[:, :, :3] *= alpha
+    matrix = cv2.getRotationMatrix2D((float(pivot[0]), float(pivot[1])), float(degrees), 1.0)
+    warped = cv2.warpAffine(
+        premul,
+        matrix,
+        (width, height),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0, 0),
+    )
+    coverage = warped[:, :, 3]
+    straight = np.zeros_like(warped[:, :, :3])
+    np.divide(warped[:, :, :3], (coverage[:, :, None] / 255.0), out=straight, where=coverage[:, :, None] > 1.0)
+    out = np.zeros_like(rgba)
+    out[:, :, :3] = np.clip(np.round(straight), 0, 255).astype(np.uint8)
+    out[:, :, 3] = np.clip(np.round(coverage), 0, 255).astype(np.uint8)
+    opaque = out[:, :, 3] >= 250
+    partial = (out[:, :, 3] > 0) & (~opaque)
+    if np.any(partial) and np.any(opaque):
+        indices = distance_transform_edt(~opaque, return_indices=True)[1]
+        out[partial, :3] = out[indices[0][partial], indices[1][partial], :3]
+    return out
+
+
+def pose_repaired(repaired, left=0.0, right=0.0, dorsal=0.0, mouth=True):
+    """Composite one pose. Fin sliders are degrees. Positive pectoral raises that fin."""
+    layers = {name: layer.copy() for name, layer in repaired["layers"].items()}
+    angles = {
+        "pectoral_left": ae_rotation_for_fin_lift("left", left),
+        "pectoral_right": ae_rotation_for_fin_lift("right", right),
+        "dorsal": ae_rotation_for_dorsal_sway(dorsal),
+    }
+    for name, ae_degrees in angles.items():
+        if abs(ae_degrees) < 1e-8:
+            continue
+        layers[name + "_front"] = warp_layer_clean(layers[name + "_front"], repaired["pivots"][name], -ae_degrees)
+    if not mouth:
+        layers["mouth_rest"] = np.zeros_like(layers["mouth_rest"])
+    return composite_layers(layers, repaired["order"]), layers
+
+
+def root_exposure(layers):
+    """Hidden underlap pixels that sit outside the opaque body."""
+    body = layers["body"][:, :, 3] >= 250
+    exposed = 0
+    for name in FIN_PIECE_NAMES:
+        under = layers.get(name + "_under")
+        if under is None:
+            continue
+        exposed += int(((under[:, :, 3] > 8) & (~body)).sum())
+    return exposed
+
+
+def _shift_bool(mask, dy, dx):
+    """Copy `mask` so result[y, x] is mask[y - dy, x - dx]. Out of range is false."""
+    out = np.zeros_like(mask)
+    height, width = mask.shape
+    src_y0 = max(0, -dy)
+    src_y1 = min(height, height - dy)
+    src_x0 = max(0, -dx)
+    src_x1 = min(width, width - dx)
+    if src_y1 <= src_y0 or src_x1 <= src_x0:
+        return out
+    dst_y0 = src_y0 + dy
+    dst_x0 = src_x0 + dx
+    out[dst_y0:dst_y0 + (src_y1 - src_y0), dst_x0:dst_x0 + (src_x1 - src_x0)] = mask[src_y0:src_y1, src_x0:src_x1]
+    return out
+
+
+def joint_holes(composite, pivots, body_rgba=None, radius=42):
+    """Clear pixels near a hinge with the body on one side and the fin on the other.
+
+    A stair on the outer silhouette is not a joint gap. `body_rgba` is required.
+    The old close-based count filled ordinary concave corners and is not used.
+    """
+    if body_rgba is None:
+        raise ValueError("body_rgba is required")
+    alpha = composite[:, :, 3]
+    body = body_rgba[:, :, 3] > 200
+    fin = (alpha > 200) & (~body)
+    clear = alpha < 32
+    sandwiched = np.zeros(alpha.shape, bool)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        sandwiched |= _shift_bool(fin, dy, dx) & _shift_bool(body, -dy, -dx)
+    holes = clear & sandwiched
+    height, width = alpha.shape
+    yy, xx = np.ogrid[:height, :width]
+    per_pivot = {}
+    total = 0
+    for name, pivot in pivots.items():
+        if name in ("body", "mouth_rest"):
+            continue
+        near = (xx - float(pivot[0])) ** 2 + (yy - float(pivot[1])) ** 2 <= float(radius) ** 2
+        count = int((holes & near).sum())
+        per_pivot[name] = count
+        total += count
+    return {"total": total, "per_pivot": per_pivot}
+
+
+def outer_tip_centroid(layer, side):
+    """Mean of the opaque outer end. `side` is left, right, or dorsal."""
+    mask = layer[:, :, 3] > 200
+    ys, xs = np.where(mask)
+    if len(xs) < 5:
+        raise RuntimeError("tip sample is too small for %s" % side)
+    if side == "left":
+        selected = xs <= np.percentile(xs, 15)
+    elif side == "right":
+        selected = xs >= np.percentile(xs, 85)
+    elif side == "dorsal":
+        selected = ys <= np.percentile(ys, 15)
+    else:
+        raise ValueError("side must be left, right, or dorsal")
+    return [float(xs[selected].mean()), float(ys[selected].mean())]
+
+
+def pose_shared_pivot(separated, left=0.0, right=0.0, dorsal=0.0):
+    """Y01-A motion. The visible fin and the dilated underlap rotate together."""
+    layers = {name: layer.copy() for name, layer in separated["layers"].items()}
+    degrees = {
+        "pectoral_left": -ae_rotation_for_fin_lift("left", left),
+        "pectoral_right": -ae_rotation_for_fin_lift("right", right),
+        "dorsal": -ae_rotation_for_dorsal_sway(dorsal),
+    }
+    for name, angle in degrees.items():
+        if abs(angle) < 1e-8:
+            continue
+        pivot = separated["pivots"][name]
+        layers[name + "_front"] = warp_layer(layers[name + "_front"], pivot, angle)
+        layers[name + "_under"] = warp_layer(layers[name + "_under"], pivot, angle)
+    return composite_layers(layers, separated["order"]), layers
+
+
+def upscale_rig(repaired, scale):
+    """Clean working enlargement. Pivots use the same rounding as the AE rig."""
+    scale = int(scale)
+    if scale < 1:
+        raise ValueError("scale must be >= 1")
+    layers = {name: upscale_rgba_clean(layer, scale) for name, layer in repaired["layers"].items()}
+    pivots = {name: [float(value) for value in scale_point(point, scale)] for name, point in repaired["pivots"].items()}
+    order = list(repaired["order"])
+    return {
+        "layers": layers,
+        "masks": repaired["masks"],
+        "composite": composite_layers(layers, order),
+        "order": order,
+        "pivots": pivots,
+        "circle": repaired["circle"],
+        "source_pivots": repaired.get("source_pivots", {}),
+        "repair": dict(repaired["repair"], working_scale=scale),
+    }
+
+
+def detached_free_pixels(layers):
+    """Opaque free-fin pixels that do not touch the fixed root or the body."""
+    body = layers["body"][:, :, 3] > 128
+    detached = {}
+    for name in FIN_PIECE_NAMES:
+        free = layers[name + "_front"][:, :, 3] > 128
+        root = layers[name + "_root"][:, :, 3] > 128
+        anchor = cv2.dilate((root | body).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(free.astype(np.uint8), 8)
+        lost = 0
+        for index in range(1, count):
+            if int(stats[index, cv2.CC_STAT_AREA]) < 8:
+                continue
+            if not np.any((labels == index) & anchor):
+                lost += int(stats[index, cv2.CC_STAT_AREA])
+        detached[name] = lost
+    return detached
+
+
+def exterior_underlap_components(layers, composite):
+    """Connected pixels that disappear when the fixed underlaps are removed.
+
+    A soft fin edge is not a tab: it remains after the underlaps are cleared.
+    A rotating dilated root shows up here because its color is only on the under layer.
+    """
+    order = [name + "_under" for name in FIN_PIECE_NAMES]
+    order += [name + "_root" for name in FIN_PIECE_NAMES]
+    order += [name + "_front" for name in FIN_PIECE_NAMES]
+    order += ["body", "mouth_rest"]
+    stripped = dict(layers)
+    for name in FIN_PIECE_NAMES:
+        stripped[name + "_under"] = np.zeros_like(layers[name + "_under"])
+    bare = composite_layers(stripped, order)
+    extra = (composite[:, :, 3] > 32) & (bare[:, :, 3] <= 8)
+    count, _labels, stats, _ = cv2.connectedComponentsWithStats(extra.astype(np.uint8), 8)
+    areas = []
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area >= 8:
+            areas.append(area)
+    return areas
+
+
+def sweep_repaired(repaired, fin_step=1, dorsal_step=1, combo_fins=None, combo_dorsal=None, radius=42):
+    """Pose sweep. Single axes use the requested step. Combos use the given samples."""
+    if combo_fins is None:
+        combo_fins = [-12, -6, 0, 8, 16, 18]
+    if combo_dorsal is None:
+        combo_dorsal = [-10, -5, 0, 5, 10]
+    fin_angles = list(range(-12, 19, int(fin_step)))
+    if 18 not in fin_angles:
+        fin_angles.append(18)
+    dorsal_angles = list(range(-10, 11, int(dorsal_step)))
+    if 10 not in dorsal_angles:
+        dorsal_angles.append(10)
+    rows = []
+
+    def record(left, right, dorsal):
+        composite, layers = pose_repaired(repaired, left, right, dorsal)
+        holes = joint_holes(composite, repaired["pivots"], layers["body"], radius=radius)
+        exposed = root_exposure(layers)
+        detached = detached_free_pixels(layers)
+        tabs = exterior_underlap_components(layers, composite)
+        rows.append({
+            "left": int(left),
+            "right": int(right),
+            "dorsal": int(dorsal),
+            "holes": holes["total"],
+            "exposed_under": exposed,
+            "detached": detached,
+            "exterior_tabs": tabs,
+        })
+
+    for angle in fin_angles:
+        record(angle, 0, 0)
+        record(0, angle, 0)
+    for angle in dorsal_angles:
+        record(0, 0, angle)
+    for left in combo_fins:
+        for right in combo_fins:
+            for dorsal in combo_dorsal:
+                if left == 0 and right == 0:
+                    continue
+                if left == 0 or right == 0:
+                    continue
+                record(left, right, dorsal)
+    worst_holes = max(row["holes"] for row in rows)
+    worst_exposed = max(row["exposed_under"] for row in rows)
+    worst_detached = max(sum(row["detached"].values()) for row in rows)
+    worst_tabs = max((sum(row["exterior_tabs"]) for row in rows), default=0)
+    return {
+        "samples": len(rows),
+        "fin_angles": fin_angles,
+        "dorsal_angles": dorsal_angles,
+        "combo_fins": combo_fins,
+        "combo_dorsal": combo_dorsal,
+        "worst_holes": worst_holes,
+        "worst_exposed_under": worst_exposed,
+        "worst_detached": worst_detached,
+        "worst_exterior_tabs": worst_tabs,
+        "failing": [row for row in rows if row["holes"] or row["exposed_under"] or sum(row["detached"].values()) or row["exterior_tabs"]],
+    }
+
+
 def write_json(path, payload):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
