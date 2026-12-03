@@ -1,0 +1,12 @@
+{
+  "schema": "vp01.yellow_mouth_roles.v1",
+  "method": "B1 acoustic selector. Indices match the Yellow B1-R1 drawings: 0 rest, 1 wide, 2 rounded, 3 narrow, 5 smile, 6 tall open. Index 4 is the small closure drawing and is not selected, because the approved B1 selector uses the rest curve for closures.",
+  "rest_index": 0,
+  "closed_index": 0,
+  "narrow_index": 3,
+  "rounded_index": 2,
+  "smile_index": 5,
+  "downturn_index": 4,
+  "open_index": 6,
+  "wide_index": 1
+}

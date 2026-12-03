@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vp01.shot_plan.v1",
+  "title": "VP01 shot plan",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "fps", "width", "height", "timing_source", "audio", "shots"],
+  "properties": {
+    "schema": {"const": "vp01.shot_plan.v1"},
+    "fps": {"const": 30},
+    "width": {"const": 1920},
+    "height": {"const": 1080},
+    "timing_source": {"enum": ["synthetic_example", "measured_provisional"]},
+    "audio": {
+      "type": "object",
+      "required": ["start_frame", "end_frame_exclusive"],
+      "properties": {
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "tempo_alteration": {"const": false}
+      }
+    },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "duration_frames", "lead_performer", "animation_mode",
+          "framing", "background", "transition", "beat_cues"
+        ],
+        "properties": {
+          "animation_mode": {"enum": ["ae_singing", "source_clip"]},
+          "framing": {"enum": ["close_up", "medium", "wide", "source"]},
+          "background": {"enum": ["underwater_layers", "source_intact"]},
+          "transition": {"enum": ["cut"]}
+        }
+      }
+    }
+  }
+}

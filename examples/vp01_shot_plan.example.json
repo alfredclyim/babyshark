@@ -1,0 +1,60 @@
+{
+  "schema": "vp01.shot_plan.v1",
+  "timing_source": "synthetic_example",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "lead_performer": "baby_shark",
+  "section": {
+    "status": "provisional",
+    "label": "synthetic_opening",
+    "note": "Clock starts at frame 0. This file is not a measurement of the song."
+  },
+  "audio": {
+    "start_frame": 0,
+    "end_frame_exclusive": 180,
+    "tempo_alteration": false
+  },
+  "rig": {
+    "id": "synthetic",
+    "eye_controls": "unavailable"
+  },
+  "shots": [
+    {
+      "id": "s01",
+      "duration_frames": 60,
+      "lead_performer": "baby_shark",
+      "animation_mode": "ae_singing",
+      "framing": "close_up",
+      "background": "underwater_layers",
+      "transition": "cut",
+      "beat_cues": [0.0, 0.5],
+      "plate_scale": 1.3,
+      "plate_focus_y": 0.46
+    },
+    {
+      "id": "s02",
+      "duration_frames": 60,
+      "lead_performer": "baby_shark",
+      "animation_mode": "source_clip",
+      "framing": "source",
+      "background": "source_intact",
+      "transition": "cut",
+      "beat_cues": [2.0],
+      "asset": "clip_a.mp4",
+      "source_in_seconds": 0.0
+    },
+    {
+      "id": "s03",
+      "duration_frames": 60,
+      "lead_performer": "baby_shark",
+      "animation_mode": "source_clip",
+      "framing": "source",
+      "background": "source_intact",
+      "transition": "cut",
+      "beat_cues": [4.0],
+      "asset": "clip_b.mp4",
+      "source_in_seconds": 0.0
+    }
+  ]
+}
