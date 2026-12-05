@@ -1,0 +1,304 @@
+{
+  "actual_ae_alpha_render": {
+    "codec_name": "prores",
+    "profile": "4444",
+    "pix_fmt": "yuva444p12le",
+    "width": 1280,
+    "height": 720,
+    "r_frame_rate": "24/1",
+    "nb_frames": "783",
+    "duration": "32.625000"
+  },
+  "review_video": {
+    "width": 1280,
+    "height": 720,
+    "frames": 783,
+    "audio_start": 0.0,
+    "audio_duration": 32.625011
+  },
+  "alpha_min_max": [
+    0,
+    255
+  ],
+  "mixed_alpha_frames": 769,
+  "transparent_fraction": 0.9084785649589364,
+  "fully_transparent_frames": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    779,
+    780,
+    781,
+    782
+  ],
+  "sampled_alpha_bounds": [
+    [
+      54,
+      0,
+      255
+    ],
+    [
+      55,
+      0,
+      255
+    ],
+    [
+      151,
+      0,
+      255
+    ],
+    [
+      152,
+      0,
+      255
+    ],
+    [
+      229,
+      0,
+      255
+    ],
+    [
+      230,
+      0,
+      255
+    ],
+    [
+      257,
+      0,
+      255
+    ],
+    [
+      258,
+      0,
+      255
+    ],
+    [
+      360,
+      0,
+      255
+    ],
+    [
+      361,
+      0,
+      255
+    ],
+    [
+      362,
+      0,
+      255
+    ],
+    [
+      366,
+      0,
+      255
+    ],
+    [
+      372,
+      0,
+      255
+    ],
+    [
+      378,
+      0,
+      255
+    ],
+    [
+      384,
+      0,
+      255
+    ],
+    [
+      390,
+      0,
+      255
+    ],
+    [
+      392,
+      0,
+      255
+    ],
+    [
+      393,
+      0,
+      255
+    ],
+    [
+      396,
+      0,
+      255
+    ],
+    [
+      402,
+      0,
+      255
+    ],
+    [
+      408,
+      0,
+      255
+    ],
+    [
+      414,
+      0,
+      255
+    ],
+    [
+      419,
+      0,
+      255
+    ],
+    [
+      420,
+      0,
+      255
+    ],
+    [
+      426,
+      0,
+      255
+    ],
+    [
+      432,
+      0,
+      255
+    ],
+    [
+      473,
+      0,
+      255
+    ],
+    [
+      474,
+      0,
+      255
+    ],
+    [
+      539,
+      0,
+      255
+    ],
+    [
+      540,
+      0,
+      255
+    ],
+    [
+      607,
+      0,
+      255
+    ],
+    [
+      608,
+      0,
+      255
+    ],
+    [
+      680,
+      0,
+      255
+    ],
+    [
+      681,
+      0,
+      255
+    ],
+    [
+      734,
+      0,
+      255
+    ],
+    [
+      735,
+      0,
+      255
+    ]
+  ],
+  "yellow_cuts": [
+    55,
+    152,
+    230,
+    258,
+    362,
+    393
+  ],
+  "mommy_cuts": [
+    420,
+    474,
+    540,
+    608,
+    681,
+    735
+  ],
+  "handoff_intersection_frames": [],
+  "handoff_nonzero_alpha_intersection_frames": [],
+  "first_last_visible_yellow_frame": [
+    10,
+    425
+  ],
+  "first_visible_mommy_frame": 391,
+  "ae_yellow_median_matte_iou_before_handoff": 0.9846620384301001,
+  "ae_yellow_scored_frames": 360,
+  "audio_alignment_to_source": {
+    "vt06_reference": [
+      {
+        "second": 2,
+        "offset_seconds": -0.017,
+        "correlation": 0.9993560775235749
+      },
+      {
+        "second": 6,
+        "offset_seconds": -0.017,
+        "correlation": 0.997805555361513
+      },
+      {
+        "second": 10,
+        "offset_seconds": -0.017,
+        "correlation": 0.9968449686758386
+      },
+      {
+        "second": 14,
+        "offset_seconds": -0.017,
+        "correlation": 0.9953360736778825
+      },
+      {
+        "second": 16,
+        "offset_seconds": -0.017,
+        "correlation": 0.9990878662438971
+      }
+    ],
+    "review": [
+      {
+        "second": 2,
+        "offset_seconds": 0.0,
+        "correlation": 0.9997080034365752
+      },
+      {
+        "second": 6,
+        "offset_seconds": 0.0,
+        "correlation": 0.9995005020009632
+      },
+      {
+        "second": 10,
+        "offset_seconds": 0.0,
+        "correlation": 0.9996150631460251
+      },
+      {
+        "second": 14,
+        "offset_seconds": 0.0,
+        "correlation": 0.9997055044935992
+      },
+      {
+        "second": 16,
+        "offset_seconds": 0.0,
+        "correlation": 0.9996179837520164
+      }
+    ]
+  }
+}

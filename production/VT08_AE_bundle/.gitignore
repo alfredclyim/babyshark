@@ -1,0 +1,7 @@
+/source/
+/data/P_B_front_VT07_master_v2.png
+/*.aep Logs/
+/qa/**/*.jpg
+/qa/**/*.txt
+/qa/**/*.log
+**/__pycache__/

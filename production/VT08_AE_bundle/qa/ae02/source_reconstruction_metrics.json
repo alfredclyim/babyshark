@@ -1,0 +1,232 @@
+{
+  "analyzed_originals": {
+    "YS03": {
+      "width": 1280,
+      "height": 720,
+      "frames": 193,
+      "column": 0
+    },
+    "YT05": {
+      "width": 1280,
+      "height": 720,
+      "frames": 145,
+      "column": 193
+    },
+    "YV01": {
+      "width": 1168,
+      "height": 784,
+      "frames": 193,
+      "column": 338
+    },
+    "YV02": {
+      "width": 1168,
+      "height": 784,
+      "frames": 193,
+      "column": 531
+    },
+    "YV03": {
+      "width": 1168,
+      "height": 784,
+      "frames": 193,
+      "column": 724
+    },
+    "YV04": {
+      "width": 1168,
+      "height": 784,
+      "frames": 193,
+      "column": 917
+    },
+    "YV05": {
+      "width": 1168,
+      "height": 784,
+      "frames": 193,
+      "column": 1110
+    },
+    "YT06": {
+      "width": 1280,
+      "height": 720,
+      "frames": 145,
+      "column": 1303
+    },
+    "YS04": {
+      "width": 1280,
+      "height": 720,
+      "frames": 193,
+      "column": 1448
+    }
+  },
+  "candidate_original_frame_count": 1641,
+  "segments": [
+    {
+      "source": "YS03",
+      "start_frame": 0,
+      "end_frame_exclusive": 55,
+      "source_first": 0,
+      "source_last": 51,
+      "unclipped_scored_frames": 17,
+      "coherent_nearest_matches": 17,
+      "source_clip_votes": 17,
+      "mean_descriptor_mse": 0.0009330412722192705,
+      "median_descriptor_mse": 0.0006627655238844454,
+      "next_distinct_rate_mean_mse": 0.005744294263422489,
+      "edge_clipped_inference": true
+    },
+    {
+      "source": "YT05",
+      "start_frame": 55,
+      "end_frame_exclusive": 152,
+      "source_first": 27,
+      "source_last": 120,
+      "unclipped_scored_frames": 97,
+      "coherent_nearest_matches": 96,
+      "source_clip_votes": 97,
+      "mean_descriptor_mse": 0.0008671503164805472,
+      "median_descriptor_mse": 0.000725975027307868,
+      "next_distinct_rate_mean_mse": 0.0026583117432892323,
+      "edge_clipped_inference": false
+    },
+    {
+      "source": "YV01",
+      "start_frame": 152,
+      "end_frame_exclusive": 230,
+      "source_first": 0,
+      "source_last": 77,
+      "unclipped_scored_frames": 78,
+      "coherent_nearest_matches": 75,
+      "source_clip_votes": 76,
+      "mean_descriptor_mse": 0.004662555642426014,
+      "median_descriptor_mse": 0.004430865868926048,
+      "next_distinct_rate_mean_mse": 0.011898179538547993,
+      "edge_clipped_inference": false
+    },
+    {
+      "source": "YV05",
+      "start_frame": 230,
+      "end_frame_exclusive": 258,
+      "source_first": 116,
+      "source_last": 143,
+      "unclipped_scored_frames": 28,
+      "coherent_nearest_matches": 28,
+      "source_clip_votes": 28,
+      "mean_descriptor_mse": 0.00406328309327364,
+      "median_descriptor_mse": 0.0037631988525390625,
+      "next_distinct_rate_mean_mse": 0.012777835130691528,
+      "edge_clipped_inference": false
+    },
+    {
+      "source": "YV02",
+      "start_frame": 258,
+      "end_frame_exclusive": 362,
+      "source_first": 27,
+      "source_last": 130,
+      "unclipped_scored_frames": 104,
+      "coherent_nearest_matches": 103,
+      "source_clip_votes": 104,
+      "mean_descriptor_mse": 0.004422679543495178,
+      "median_descriptor_mse": 0.003936367109417915,
+      "next_distinct_rate_mean_mse": 0.011104187928140163,
+      "edge_clipped_inference": false
+    },
+    {
+      "source": "YT06",
+      "start_frame": 362,
+      "end_frame_exclusive": 393,
+      "source_first": 46,
+      "source_last": 103,
+      "unclipped_scored_frames": 31,
+      "coherent_nearest_matches": 30,
+      "source_clip_votes": 31,
+      "mean_descriptor_mse": 0.001101790345273912,
+      "median_descriptor_mse": 0.0007286834879778326,
+      "next_distinct_rate_mean_mse": 0.0027680390048772097,
+      "edge_clipped_inference": false
+    },
+    {
+      "source": "YS04",
+      "start_frame": 393,
+      "end_frame_exclusive": 432,
+      "source_first": 6,
+      "source_last": 44,
+      "unclipped_scored_frames": 11,
+      "coherent_nearest_matches": 11,
+      "source_clip_votes": 11,
+      "mean_descriptor_mse": 0.0012685637921094894,
+      "median_descriptor_mse": 0.0008276748703792691,
+      "next_distinct_rate_mean_mse": 0.001283808727748692,
+      "edge_clipped_inference": true
+    }
+  ],
+  "used_source_alpha": {
+    "YS03": {
+      "path": "media/ae02_YS03_alpha.mov",
+      "decoded_frames": 193,
+      "mixed": 193,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YT05": {
+      "path": "media/ae02_YT05_alpha.mov",
+      "decoded_frames": 145,
+      "mixed": 145,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YV01": {
+      "path": "media/ae02_YV01_alpha.mov",
+      "decoded_frames": 193,
+      "mixed": 193,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YV05": {
+      "path": "media/ae02_YV05_alpha.mov",
+      "decoded_frames": 193,
+      "mixed": 193,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YV02": {
+      "path": "media/ae02_YV02_alpha.mov",
+      "decoded_frames": 193,
+      "mixed": 193,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YT06": {
+      "path": "media/ae02_YT06_alpha.mov",
+      "decoded_frames": 145,
+      "mixed": 145,
+      "range": [
+        0,
+        255
+      ]
+    },
+    "YS04": {
+      "path": "media/ae02_YS04_alpha.mov",
+      "decoded_frames": 193,
+      "mixed": 193,
+      "range": [
+        0,
+        255
+      ]
+    }
+  },
+  "detected_mouth_frames": 210,
+  "eligible_mouth_frames": 210,
+  "median_matte_iou": 0.9851260758133653,
+  "unmatched_originals": [
+    "YV03",
+    "YV04"
+  ],
+  "method": "Nearest 40x40 foreground image against nine originals with coherent rate fitting, then per-frame uniform-scale silhouette and color alignment."
+}
