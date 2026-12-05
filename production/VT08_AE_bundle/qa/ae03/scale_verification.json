@@ -1,0 +1,30 @@
+{
+  "baseline_median_body_px": {
+    "baby": [
+      324,
+      315
+    ],
+    "mommy": [
+      226,
+      233
+    ]
+  },
+  "applied_baby_scale": 0.5028083000079924,
+  "normalized_estimated_body_px": [
+    162.90988920258954,
+    158.3846145025176
+  ],
+  "estimated_width_ratio": 0.7208402177105732,
+  "estimated_height_ratio": 0.6797622940022214,
+  "visible_yellow_frames": [
+    10,
+    425
+  ],
+  "collision_frames": [],
+  "render_frames": 783,
+  "alpha_range": [
+    0,
+    255
+  ],
+  "review_seconds": 32.625
+}

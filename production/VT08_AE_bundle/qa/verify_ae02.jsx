@@ -1,7 +1,8 @@
 /* Read the saved AE02 project in an empty session and verify both editable tracks. */
 (function () {
     var root = new File($.fileName).parent.parent.fsName;
-    var report = new File(root + '/qa/ae02/project_audit.txt');
+    var ae03 = typeof VT08_VERIFY_AE03 !== 'undefined' && VT08_VERIFY_AE03;
+    var report = new File(root + (ae03 ? '/qa/ae03/project_audit.txt' : '/qa/ae02/project_audit.txt'));
     var checks = 0, maxPixelDelta = 0, maxRemapDelta = 0;
     function note(text) { if (report.open('a')) { report.writeln(text); report.close(); } }
     function check(condition, message) {
@@ -59,7 +60,7 @@
     }
     try {
         if (report.open('w')) report.close();
-        var ae02 = new File(root+'/BabyShark_VT08_AE02.aep');
+        var ae02 = new File(root+(ae03?'/BabyShark_VT08_AE03.aep':'/BabyShark_VT08_AE02.aep'));
         check(ae02.exists,'Saved AE02 is missing');
         check(app.project && !app.project.file && !app.project.dirty && app.project.numItems===0,'Use an empty audit session');
         var p=app.open(ae02);

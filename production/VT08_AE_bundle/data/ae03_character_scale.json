@@ -1,0 +1,12 @@
+{
+  "reference": "mommy",
+  "method": "Median frontal torso width and height in rendered pixels, excluding fin and tail protrusions. Normalize the geometric mean of the two dimension ratios with uniform scale.",
+  "characters": {
+    "baby": {"target_linear_ratio": 0.70, "samples": [[152,324,315],[159,326,315],[164,323,318]]},
+    "mommy": {"target_linear_ratio": 1.0, "samples": [[90,226,237],[94,226,233],[100,225,232]]},
+    "daddy": {"target_linear_ratio": null},
+    "grandma": {"target_linear_ratio": null},
+    "grandpa": {"target_linear_ratio": null}
+  },
+  "placement": {"center": [640,365], "left_edge": 0, "bottom_edge": 720, "entry_blend_frames": [26,54], "exit_x_blend_frames": [378,396], "exit_y_blend_frames": [378,386]}
+}
